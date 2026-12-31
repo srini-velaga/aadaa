@@ -955,7 +955,8 @@ def test_private_recurring(
         expect(rows).to_have_count(3)
         expect(rows.filter(has_text="Streamly")).to_have_count(3)
         # A ticked payment that is no longer recurring leaves the list and the count.
-        page.get_by_role("button", name="Select", exact=True).click()
+        page.get_by_role("button", name="More", exact=True).click()
+        page.get_by_role("button", name="Select multiple").click()
         bar = page.get_by_role("group", name="Selected transactions")
         for tick in page.get_by_role("checkbox").all()[:2]:
             tick.check()

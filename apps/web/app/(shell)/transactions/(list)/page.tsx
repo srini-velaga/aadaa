@@ -19,21 +19,25 @@ export default function TransactionsPage() {
   if (config)
     return (
       <>
-        <PageTitle>Transactions</PageTitle>
-        <PrivateTransactions config={config} />
+        <PageTitle withButton>Transactions</PageTitle>
+        <div className="relative">
+          <PrivateTransactions config={config} />
+        </div>
       </>
     );
   const accounts = loadAccounts();
   return (
     <>
-      <PageTitle>Transactions</PageTitle>
-      <Suspense fallback={<PendingTransactions />}>
-        <TransactionsClient
-          accounts={accounts}
-          recurring={loadRecurring()}
-          flow={loadCashFlow()}
-        />
-      </Suspense>
+      <PageTitle withButton>Transactions</PageTitle>
+      <div className="relative">
+        <Suspense fallback={<PendingTransactions />}>
+          <TransactionsClient
+            accounts={accounts}
+            recurring={loadRecurring()}
+            flow={loadCashFlow()}
+          />
+        </Suspense>
+      </div>
     </>
   );
 }

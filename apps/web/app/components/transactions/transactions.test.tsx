@@ -26,12 +26,12 @@ import {
 } from ".";
 import { displayRows, transactionSign } from "./transaction-sign";
 import { RuleMatches } from "./rule-matches";
-import { categoryEffect, totalName } from "./transactions.format";
-import type {
-  DownloadTransactions,
-  RulePreview,
-  UnlinkedCard,
-} from "./transactions.types";
+import {
+  categoryEffect,
+  totalName,
+  transactionName,
+} from "./transactions.format";
+import type { RulePreview, UnlinkedCard } from "./transactions.types";
 import { categories } from "../../(shell)/transactions/filters";
 
 const noop = () => {};
@@ -73,8 +73,6 @@ function renderResults(
       onOpen={noop}
       onLoadMore={noop}
       onRetry={noop}
-      onRemoveFilter={noop}
-      onClearFilters={noop}
     />,
   );
 }
@@ -94,28 +92,6 @@ function renderDetail(
     />,
   );
 }
-
-it("offers a download only of a list with something in it", () => {
-  const show = (state: ExplorerState, onDownload?: DownloadTransactions) =>
-    renderToStaticMarkup(
-      <TransactionResults
-        state={state}
-        accounts={null}
-        categories={[]}
-        onOpen={noop}
-        onLoadMore={noop}
-        onRetry={noop}
-        onRemoveFilter={noop}
-        onClearFilters={noop}
-        onDownload={onDownload}
-      />,
-    );
-  const download: DownloadTransactions = async () => ({ problem: "" });
-  expect(show(ready([record({})]), download)).toContain("Download");
-  // Such as in the demo.
-  expect(show(ready([record({})]))).not.toContain("Download");
-  expect(show(ready([]), download)).not.toContain("Download");
-});
 
 it("shows matched moves once and keeps the direction in either order", () => {
   const [out, incoming] = syntheticTransactions.slice(4, 6);
@@ -246,6 +222,61 @@ it("uses spending for a refund", () => {
       ]),
     ),
   ).toContain("Not in spending, your choice");
+});
+
+describe("the name of a transaction", () => {
+  const name = (merchant: string | null, label?: string, namesAccount = true) =>
+    transactionName(
+      {
+        merchant,
+        exclusion: label
+          ? { kind: "internal_transfer", counterpartAccountId: null }
+          : null,
+      },
+      label ? { label, namesAccount } : null,
+    );
+
+  it("makes a bank's own text readable and leaves names alone", () => {
+    expect(name("Corner market 5")).toBe("Corner market 5");
+    expect(name("IKEA")).toBe("IKEA");
+    expect(name("NETFLIX")).toBe("Netflix");
+    expect(name("BIRCH CAFE 0042")).toBe("Birch Cafe");
+    expect(name("MAPLE MKT #12045 POS")).toBe("Maple MKT");
+    expect(name("SQ *GARDEN CAFÉ")).toBe("SQ *Garden Café");
+    expect(name("CVS PHARMACY")).toBe("CVS Pharmacy");
+    expect(name("ÉCOLE DU SUD")).toBe("École Du Sud");
+    expect(name("ÅHLÉNS CITY")).toBe("Åhléns City");
+    expect(name("ÜBER Eats")).toBe("ÜBER Eats");
+    expect(name("CHECK 1042")).toBe("Check 1042");
+    expect(name("CROSS_ACCOUNT_TRANSFER")).toBe("Cross Account Transfer");
+    expect(name("0042 1204")).toBe("0042 1204");
+    expect(name("___")).toBe("___");
+    expect(name(null)).toBe("Unknown merchant");
+  });
+
+  it("calls a transfer without a readable name after its other account", () => {
+    expect(name("CROSS_ACCOUNT_TRANSFER", "To Savings")).toBe("To Savings");
+    expect(name(null, "From Savings")).toBe("From Savings");
+    // Which account is not known, so the bank's text says more.
+    expect(name("CEDAR BROKERAGE TRANSFER", "Own transfer", false)).toBe(
+      "Cedar Brokerage Transfer",
+    );
+    expect(name(null, "Own transfer", false)).toBe("Own transfer");
+    expect(name("Transfer to Savings", "To Savings")).toBe(
+      "Transfer to Savings",
+    );
+  });
+
+  it("keeps the bank's text in the details, and only where it differs", () => {
+    const raw = renderDetail(record({ merchant: "BIRCH CAFE 0042" }));
+    expect(raw).toMatch(/<h2[^>]*>Birch Cafe</);
+    expect(raw).toMatch(
+      /Original bank description<\/dt><dd[^>]*>BIRCH CAFE 0042</,
+    );
+    expect(renderDetail(record({ merchant: "Birch Cafe" }))).not.toContain(
+      "Original bank description",
+    );
+  });
 });
 
 describe("transaction amounts", () => {
@@ -382,9 +413,8 @@ describe("transaction list", () => {
       }),
     );
     expect(noMatch).toContain("No matching transactions");
-    expect(noMatch).toContain("Remove search");
-    expect(noMatch).toContain("Remove account");
-    expect(noMatch).toContain("Clear all filters");
+    // The way back stands beside the filters.
+    expect(noMatch).not.toContain("<button");
   });
 
   it("names accounts with missing data even when nothing matched", () => {
@@ -441,7 +471,7 @@ describe("transaction table", () => {
     );
     expect(html.match(/scope="rowgroup"/g)).toHaveLength(3);
     expect(html).toMatch(
-      /Dec 23, 2026<\/time> · Pending.*lucide-clock.*Dec 23, 2026<\/time> · Posted.*Money in <\/span>\+\$20.00.*Dec 22, 2026<\/time> · Posted/,
+      /Dec 23, 2026<\/time> · Pending.*lucide-clock.*Dec 23, 2026<\/time><.*Money in <\/span>\+\$20.00.*Dec 22, 2026<\/time></,
     );
     expect(html.match(/bg-shopping-tint/g)).toHaveLength(1);
     expect(html.match(/bg-health-tint/g)).toHaveLength(1);
@@ -482,7 +512,9 @@ describe("transaction edge cases", () => {
 
   it("keeps looking when an empty page still has a cursor", () => {
     const html = renderResults(ready([], { nextCursor: "opaque" }));
-    expect(html).toContain("Load more to keep looking");
+    expect(html).toMatch(
+      /role="status" class="text-sm text-muted">[^<]*Load more to keep looking/,
+    );
     expect(html).not.toContain("No transactions yet");
     expect(html).not.toContain("No matching transactions");
   });
@@ -996,6 +1028,8 @@ describe("transaction filters", () => {
         onChange={noop}
         onSubmit={noop}
         onRemove={noop}
+        narrowed={filters !== EMPTY_TRANSACTION_FILTERS}
+        onClear={noop}
       />,
     );
   }
@@ -1011,6 +1045,8 @@ describe("transaction filters", () => {
         onChange={noop}
         onSubmit={noop}
         onRemove={noop}
+        narrowed={false}
+        onClear={noop}
       />,
     );
     expect(html).toContain("Accounts unavailable");
@@ -1020,7 +1056,7 @@ describe("transaction filters", () => {
     );
   });
 
-  it("labels every filter and counts the ones folded away on mobile", () => {
+  it("labels every filter and counts and names the ones folded away", () => {
     const html = renderFilters({
       ...EMPTY_TRANSACTION_FILTERS,
       accountId: "acct-synth-checking",
@@ -1039,8 +1075,19 @@ describe("transaction filters", () => {
       expect(html).toMatch(new RegExp(`<label[^>]*>${label}</label>`));
     }
     expect(html).toContain("Filters 3");
+    // Named while they are folded away.
+    expect(html).toContain(
+      "Pinecrest Household Checking · Dec 1, 2026 to Dec 10, 2026 · Posted",
+    );
     expect(html).toContain("Clear filters");
     expect(renderFilters()).not.toContain("Clear filters");
+    // Dates that are not in use are not named as if they were.
+    const dates = (dateFrom: string, dateTo = "") =>
+      renderFilters({ ...EMPTY_TRANSACTION_FILTERS, dateFrom, dateTo });
+    expect(dates("0000")).toContain(">unfinished dates<");
+    expect(dates("2026-12-20", "2026-12-01")).toContain(
+      ">end date before start date<",
+    );
   });
 
   it("explains a reversed date range and keeps the last usable one", () => {

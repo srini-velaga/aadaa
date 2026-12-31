@@ -156,7 +156,7 @@ def test_browser_category_rules(
         shot("saved-phone")
         page.keyboard.press("Escape")
         expect(table.get_by_text("Dining", exact=True)).to_have_count(4)
-        page.get_by_role("button", name=cafe.upper(), exact=True).click()
+        page.get_by_role("button", name=cafe.title(), exact=True).click()
         expect(detail).to_contain_text("Your rule")
         expect(detail).to_contain_text("Use your rule (Dining)")
         shot("ruled-phone")
@@ -183,6 +183,7 @@ def test_browser_category_rules(
         expect(detail.get_by_text("New ones that contain")).to_be_visible()
         expect(category).to_have_value("groceries")
         page.keyboard.press("Escape")
+        page.get_by_role("button", name="Filters", exact=True).click()
         page.get_by_label("Category", exact=True).select_option(label="Groceries")
         expect(rows).to_have_count(1)
 

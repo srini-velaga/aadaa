@@ -7,11 +7,7 @@ import { CodeForm } from "../auth/code-form";
 import { wentOnFrom } from "../focus";
 import { saveFile } from "../save-file";
 import { countTransactions } from "./transactions.format";
-import {
-  LABEL_CLASS,
-  SECONDARY_BUTTON_CLASS,
-  TILE_CLASS,
-} from "./transactions.styles";
+import { LABEL_CLASS, SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
   DownloadFormat,
   DownloadTransactions,
@@ -119,7 +115,7 @@ export function DownloadControl({
           id={`${id}-panel`}
           ref={panelRef}
           aria-labelledby={`${id}-title`}
-          className={`${TILE_CLASS} w-full`}
+          className="w-full rounded-2xl bg-page p-5"
         >
           <h3
             id={`${id}-title`}
