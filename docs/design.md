@@ -1,18 +1,19 @@
 # Designing for aadaa
 
-Keep it calm, honest and plain. Put few words and few choices on a page: show what matters, and fold explanations behind it. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then “As of” with the report date. **Unknown is never zero.**
+Keep it calm, honest and plain. Put few words and few choices on a page: show what matters, and fold explanations behind it. Lead with one main figure per view, then give people the context to judge it. On [Overview](../apps/web/app/components/overview/reports.tsx), show “Net worth”, the amount, the change with its start date (“+$300.00 (+30.00%) since Nov 30, 2025”), then the date and how many accounts it counts (“Updated today · 5 accounts”). **Unknown is never zero.**
 
 ## Pages
 
 | Address | What it answers | In the demo |
 | --- | --- | --- |
-| `/overview` | What do I own, and does anything need a decision? | The same |
+| `/overview` | What do I own, does anything need a decision, and what happened this month? | The same |
 | `/trends` | Where did the money go, and what is coming? Spending, Cash flow and Forecast | Forecast has no [planning tiles](#optional-planning), and nothing can be watched |
 | `/overview/recurring` | What repeats, and what does it cost? Opened from Forecast, a plan and Transactions | View only |
 | `/transactions` | What was that charge? Also the only place for [Needs review](#needs-review) | View only |
 | `/transactions/import` | [Upload a file](#importing-a-file) | Not found |
-| `/accounts` | Every account, bank and card reward | Made-up accounts, with nothing to add or connect |
-| `/investments` | What is held, and what has no price? | The same |
+| `/overview#accounts` | Every account, bank and card reward, in [a sheet over Overview](#the-accounts-sheet). `/accounts` leads here | Made-up accounts, with nothing to add or connect |
+| `/overview#add-account` | [How to add an account](#banks-and-accounts-kept-by-hand), in the same sheet | The same made-up accounts |
+| `/investments` | What is held in all accounts, and what has no price? | The same |
 | `/settings` | Appearance and the privacy policy, and with a sign-in also categories and rules, how to sign in, download or delete | Appearance and the privacy policy |
 
 The [homepage](#homepage), [sign-in](#sign-in) and the [privacy policy](#privacy-policy) stand outside the menu. Each question has one page, and other pages link to it.
@@ -23,11 +24,11 @@ The owner approved this look on December 25, 2026 ([RKI-117](https://linear.app/
 
 ### Tiles
 
-Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. Investments has one of each per account. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
+Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
 
 A page without figures has no scene. [Settings](<../apps/web/app/(shell)/settings/section.tsx>) is two white tiles, at most 736px wide, whose lines open in place, one at a time: Appearance and Categories & rules, then Sign-in methods and Privacy & data. Each line has a decorative icon on a mint square (`ICON_CLASS`), a heading and a few words. Appearance starts open. A link to a section, such as `/settings#categories`, opens it. A message about something the person asked for opens its section beside the open one, so that nothing is missed and nobody is interrupted. Nothing on the page is for operators. Panels inside a tile are filled with `page` and have no border.
 
-Overview has net worth, what needs a decision and the accounts. Spending, cash flow and what is coming are on [Trends](#trends).
+Overview has net worth, what needs a decision, the accounts, the month so far and recent activity. The rest of spending, cash flow and what is coming are on [Trends](#trends).
 
 Build tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
 
@@ -101,12 +102,12 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 - Curve between months without rising above or dipping below the real figures.
 - Start spending at zero, or lower when refunds make a month negative. Net worth may start higher, and then the page says where: “The hills start at $16K, not zero.”
 - Draw a month without data as a pale gap marked “No data” (`mist` on mint, ink at 25% on peach), with no line across it.
-- The net worth at the top is today's total and never changes on hover or focus. Say what it is made of below it, “Cash + investments − debt”. What the hills show has a part of its own under a hairline, “History”, and a picked month is told there. A button beside that name, pressed while it is on, names any other figure that the hills show.
-- Draw estimated months of net worth lighter (`estimate`), with a dashed line. The dark hill and the solid line start at the first month with only reported balances. At rest the line is enough, so don’t write “estimated” on the hills or in the headline. Say it once when someone points at such a month, in its row of the table, and always to screen readers. Below the hills, “The dashed line is an estimate” is enough. How it is worked out, what a missing transaction does and which accounts are left out go behind the count of included accounts.
+- The net worth at the top is today's total and never changes on hover or focus. What it is made of, “Cash + investments − debt”, is behind “About this total” below the scene. A picked month is told in the line below the total. A button below the scene, pressed while it is on, names any other figure that the hills show.
+- Draw estimated months of net worth lighter (`estimate`), with a dashed line. The dark hill and the solid line start at the first month with only reported balances. At rest the line is enough, so don’t write “estimated” on the hills or in the headline. Say it once when someone points at such a month, in its row of the table, and always to screen readers. Below the hills, “The dashed line is an estimate” is enough. How it is worked out, what a missing transaction does and which accounts are left out go behind “About this total”, or behind the line that names what is missing.
 - Where the estimate can't cover every account, keep the net worth history and offer “Cash minus cards” as a button. Only then draw the estimate, under its own name ([rules](adr/0038-estimated-net-worth.md)).
-- Cut every history where another account starts, also between reported days, because a line there would look like money earned or lost. Without a change to show, say where the history of these accounts begins: “History starts Jan 2026”.
+- Cut every history where another account starts, also between reported days, because a line there would look like money earned or lost. Without a change to show, leave it out.
 - Label the highest month with its amount.
-- On hover, touch or arrow keys, show one vertical line and tell that month. Spending changes the figure above. Net worth leaves its total and writes the month, its amount and its change under “History”. Show **no circles**, on hover or at rest.
+- On hover, touch or arrow keys, show one vertical line and tell that month. Spending changes the figure above. Net worth leaves its total and writes the month, its amount and its change in place of the change over the period. Show **no circles**, on hover or at rest.
 - Draw the spending hill in ink, without a line on top. It is on Trends, under This month.
 - Take every change of net worth from the API. It compares only days that count the same accounts, and the page says why when there is no comparison.
 - The [sun](../apps/web/app/components/hills/sun.tsx) stays in one place, in the sky beside the headline, where neither the hills nor a label cover it. The words leave it room. It never follows the pointer or the timeline.
@@ -114,27 +115,61 @@ Net worth and monthly spending are drawn as hills under a sky. The hills are the
 
 Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.tsx).
 
-### Accounts on Overview
+### Overview
 
-Net worth is the only headline. Directly below its date and coverage, show Cash, Investments, Other assets and Cards and loans in that order, skipping empty groups. Use one white tile per group with its subtotal aligned above the balances. Use the report date for the list and show exceptions on the row, including older dates, exclusions and archived accounts. Only show subtotals when they reconcile with the report.
+Net worth is the only headline. How much of the page it takes follows from what is known, never from how long someone has had an account. The rules are in [history-range.ts](../apps/web/app/components/overview/history-range.ts).
 
-Make the entire row a button, including on phones. Open one account at a time for its source, balance history, rewards or positions and valuation coverage. The demo has only the latest balance. Wait for the row to open before reading details. Count a brokerage by its reported balance once. Keep positions without a price in the list. Link to Accounts for adding, importing, editing and managing banks, and to Investments for the full view.
+| What is known | What the scene shows |
+| --- | --- |
+| Nothing to count | “Start with an account” and “Add account”. With only archived accounts “No active accounts”, and a way to restore one. Never say either while the accounts load or after they failed |
+| One day, or fewer than 14 days | The amount, the date and the coverage. “Tracking balances since Dec 26” once there is more than one day |
+| 14 days up to two months | The same with a low landscape, day by day |
+| Three months or more | The full landscape and the choice of a [period](#period). A line that never moved stays low |
 
-Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. A gap or a selected period never moves the artwork.
+- Leave out the empty months before the first known balance, and keep every gap after it. Compare only days that count the same accounts, so an account that is added never looks like money earned.
+- Name what a part of the money is: “Known balance” for one account and “Known net worth” for more. “1 of 2 accounts included” and “Rewards card unavailable” stay visible, and everything else about it is folded behind that line. Zero is a balance like any other.
+- A date that all balances share is said once, under the amount. A row says “As of Dec 20” only when its balance is older. Don't call a balance “stale”. A bank that has to be signed in to again is a [decision](#alerts), with the button that solves it.
+- The accounts come directly below, in the order cash, investments, other assets and debts, with their amounts in one line. Up to six are one list. More are in groups, with a subtotal only for groups of two or more. A debt says “Owed” or “Credit in your favor” beside its type. The rows add up to the total above them, and archived accounts are not among them.
+- A row leads to what happened in it: the account's transactions, or its own view on Investments. With two or more of those, “All investments” below the rows opens them together. Something else, such as a car, opens the sheet. Going back returns to the same row.
+- Beside the accounts on desktop, and below them on phones, are the month so far with a link to Cash flow, and the latest three transactions. Both use the rules of Trends and Transactions. The month says what was kept only where Trends does, and “Unavailable” otherwise. They name the accounts they come from when some are missing (“Everyday checking only”). Each tile loads, fails and tries again by itself.
+- What is below the summary waits for its first answer, also when that is a failure, because its height is not known before. Then nothing moves.
+
+Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. Only text about twice as large takes their place there. A gap or a selected period never moves the artwork.
+
+### The accounts sheet
+
+Adding and managing accounts opens [a sheet](../apps/web/app/components/sheet.tsx) over Overview, from the right on desktop and from the bottom on phones. There is no page of its own for either.
+
+- “Add account” beside the accounts opens the three ways to add one directly. “Manage banks & accounts” below them opens the banks with their accounts, those kept by hand, and the archived ones, folded, with “Restore”. When the account's bank is read again through a new connection, “Restore” first says that the money could count twice.
+- The page behind it stays where it was and can't be reached meanwhile. The title gets the focus, Tab stays in the sheet, and Escape, Close, the browser's Back and a press beside it close it. The focus returns to what opened it. Typed text and a bank that is being connected stay until the page is left.
+- Leaving a way to add an account closes the sheet when Overview opened that way, and otherwise goes back to managing. A failure to read the banks offers “Try again” in both places.
+- After every change Overview reads its figures and accounts again, with the old ones in place until then.
+- It is not a modal `<dialog>`, because Plaid's window goes into the page and could not be used under one.
+- [Card rewards](#card-rewards) stand with their cards here. The demo has the same sheet as “Account details”, with nothing to change.
 
 ### Fields
 
-What makes up a total is drawn as fields side by side under one crest: cash and investments on Accounts, and the positions of an account on Investments. A field's width is its share. On Investments that is a share of the holdings that have a price, which can be less than the reported account value in the headline.
+What makes up a total is drawn as fields side by side under one crest: the positions on Investments, of one account or of all. A field's width is its share of the holdings that have a price, which can be less than the reported account value in the headline.
 
 - The headline is the total. On hover, touch or arrow keys it changes to one field with its amount and share, and the other fields turn a little darker. The arrow keys start at the total, and Escape goes back to it.
-- Write the name and the share in the field, and leave them out where they don't fit. The list below names every part with its amount, so no color stands alone. On Investments each row of the list has the color of its field.
+- Write the name and the share in the field, and leave them out where they don't fit. The list below names every part with its amount, so no color stands alone. Each row of the list has the color of its field.
 - Color the largest positions in the order of the table above. Everything after the fourth shares one gray field, such as “2 more”. Cash is always ivory and always last.
 - Don't draw a part at or below zero. Say that it is missing, because the other shares are larger for it. Without a total above zero there are no fields.
-- Take the total on Accounts from Overview, and draw its parts only when they add up to it exactly. Otherwise show the total alone and say that the two do not match.
 - What is owed is a bar on ink below the fields, on the same scale. Where it is more than the total, the bar is cut off and the page says so.
-- Say what the figures cover in one line beside the page's title, and below the scene on phones and where buttons are beside the title. With several investment accounts, each has its own scene, with that line below it.
 
 Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
+
+### Investments
+
+With several active accounts the page opens on “All investments”. A link can open one account at once, with `?account_id=` in the demo and through the memory of the tab when signed in. The picker beside the title switches between them, and so does one card per account with its reported balance. Going back in the browser returns to the view before. A single account has its name there instead of a picker.
+
+- The headline is what was reported, as “Portfolio value” or “Brokerage value”, with who reported it and the day. Never add holdings to it. Say directly below it which account the total leaves out, how many holdings have no price and what the chart covers.
+- The sun and both birds stay in the sky of every view. Leave out the fields and the ground when only one part has a price or there is no list of holdings, and say “100% in US stocks” instead.
+- The band below the fields says “Allocation”, or “Shares of priced holdings” with their sum when that is less than the reported value. “Why do the amounts differ?” opens the reasons, and says that the gap is not an estimate. It is there too when the differences of two accounts cancel out.
+- One list has every holding once, largest first, then cash, then what has no price. A row is its field's color, name, units, share and value. On phones the units are below the name and the share is below the value. It opens the price per unit, and with several accounts what each of them has, with its own day. Amounts of several accounts are sums of the cents that each one shows. One row is open at a time.
+- Accounts stay in reach when the list of all of them could not be loaded.
+
+Which holdings are added up is in [ADR 0061](adr/0061-all-investments.md).
 
 ### Forecast and recurring payments
 
@@ -191,21 +226,20 @@ The round button on Cash flow and under “Period totals” opens every category
 
 - Each bank is a tile with its status, its accounts and what can be done about it. A status is an icon and words, never a color alone. Where a panel asks for something, it opens in the tile, and the tiles beside it don’t grow with it.
 - An account shows its balance and the date of that balance, because a bank can be up to date while one of its accounts is not. Its history opens below it.
-- An account whose bank has no tile, such as when the banks could not be loaded, stays on the page under “Accounts from your banks”. Archived accounts have their own tile at the end, which starts closed.
-- “Add account” is beside the page's title, and below the scene on phones. It asks how: [connect a bank, upload a file, or type it in](<../apps/web/app/(shell)/accounts/add-account.tsx>), in that order. Then only the way that was picked is on the page, directly below the scene, with “All ways to add” to go back. Never offer one way inside another.
+- An account whose bank has no tile, such as when the banks could not be loaded, stays in the sheet under “Accounts from your banks”. Archived accounts have their own tile at the end, which starts closed. Each one can be restored there, unless a bank's account goes on with it.
+- “Add account” is beside the accounts on Overview and beside the title of the sheet. It asks how: [Connect a bank, Upload a file or Enter by hand](<../apps/web/app/(shell)/accounts/add-account.tsx>), in that order. Then only the way that was picked is in the sheet, with “All ways to add” to go back. Never offer one way inside another.
 - The [bank links](adr/0029-free-bank-links.md) that are used are counted below “Your banks”, and the limit is the first thing in “Connect a bank”. Once none is left, that way stays in place, is off, and says why.
-- Without an open account or a bank, the page starts with that question. Leave out “Your banks” and “Accounts you keep by hand” while they are empty, instead of filling them with advice.
-- The scene keeps the figures from before until Overview has been read again, because the accounts and the total only add up together.
+- Leave out “Your banks” and “Accounts you keep by hand” while they are empty, instead of filling them with advice.
 
 ### Card rewards
 
-On Accounts, put one line below each open credit card’s balance. Start with **About $210 earned**, then the year, or the first day covered if that is after January, and the annual fee when known. These estimates never enter a total. Open one card at a time. Show every rate, highest first with “Everything else” last. Leave unknown amounts blank.
+In the accounts sheet, put one line below each open credit card’s balance. Start with **About $210 earned**, then the year, or the first day covered if that is after January, and the annual fee when known. These estimates never enter a total. Open one card at a time. Show every rate, highest first with “Everything else” last. Leave unknown amounts blank.
 
 Search names and issuers on the page and credit OpenCard DB in the picker. Use pressed chips for added categories and inclusive dates. A new quarter alert has a card icon on mint and opens the form with the rate and dates filled in. Demo additions last only for the visit.
 
 ### Period
 
-- Overview has one choice of period for net worth, 1M, 3M, YTD or 1Y, beside the page's title and above the scene on phones. “Period totals” on Trends has the same choice for spending and cash flow. Build it from [PeriodChoice](../apps/web/app/components/overview/period-choice.tsx).
+- Overview has one choice of period for net worth, 1M, 3M, YTD or 1Y. It offers only those that have something of their own to show, says “All” where the history is shorter than a year, and is left out until there are three months. It stands beside the page's title and above the scene on phones. “Period totals” on Trends has the same choice for spending and cash flow. Build it from [PeriodChoice](../apps/web/app/components/overview/period-choice.tsx).
 - A period ends with the latest month that has transactions, not with today, and each tile shows its dates. Net worth ends with the latest balance. It starts with the month that the totals on Trends start with, unless its balances are older or more than a month newer. Then it counts back from its own month. One month of net worth is drawn day by day.
 - A month that is not over says so beside the dates: “Dec 1, 2025 to Dec 9, 2025. December is not over.” Its row in the table is “so far”, and a sentence above the chart says that it does not compare with a full month.
 - The old figures and their dates stay until the new ones arrive, and nothing moves. Screen readers hear both steps.
@@ -221,7 +255,7 @@ A transaction in a recurring series has a repeat icon and its rhythm beside the 
 
 Forecast works without any setup. Below it, four tiles are there for whoever wants to plan, in this order: Next 30 days, Expected income, Savings goals and Monthly plan. None of them has to be filled in, and no figure elsewhere counts them. They need a sign-in, so leave them out in the demo, and leave a tile out while the API does not have it.
 
-[Next 30 days](../apps/web/app/components/cash-ahead/cash-ahead.tsx) shows one checking, savings or cash account at a time and never a sum of several, so that savings can't hide what checking lacks. Lead with the lowest balance, its day, and when the account is above zero again. Below that, one ink step a day over `mist` with a zero line, and peach below zero together with the words. The chart is a slider for the keyboard, and the list under it has the exact figures: each day with movements opens to what was there before, every movement, and the end of the day. Say that everyday spending is left out, and name pay that is late or not confirmed. Without a recent balance show the reason and no figure. “Plan a payment or transfer” adds one that the owner knows of, and says that it moves no money. A cash account on Overview links here. Leave that link out in the demo.
+[Next 30 days](../apps/web/app/components/cash-ahead/cash-ahead.tsx) shows one checking, savings or cash account at a time and never a sum of several, so that savings can't hide what checking lacks. Lead with the lowest balance, its day, and when the account is above zero again. Below that, one ink step a day over `mist` with a zero line, and peach below zero together with the words. The chart is a slider for the keyboard, and the list under it has the exact figures: each day with movements opens to what was there before, every movement, and the end of the day. Say that everyday spending is left out, and name pay that is late or not confirmed. Without a recent balance show the reason and no figure. “Plan a payment or transfer” adds one that the owner knows of, and says that it moves no money. A cash account in the accounts sheet links here. Leave that link out in the demo.
 
 [Expected income](../apps/web/app/components/paydays/expected-income.tsx) asks about regular pay. A suggestion names the source, how often, about how much, the account and the next day, and keeps the deposits it comes from one press away. Its buttons are “Confirm”, “Edit” and “Dismiss”. When two rhythms fit equally well, the two are the buttons and each opens the form. A confirmed payday is one row with its next day and amount. Opening it shows the deposits and what can be changed: the schedule, one skipped day, a pause, or removing it. Say in words when pay is late, paused or stopped, or when the account has no news. Every change can be undone in the line below. Nothing here is added to a figure of income.
 
@@ -248,7 +282,7 @@ Forecast works without any setup. Below it, four tiles are there for whoever wan
 
 The menu names three places: Overview, Trends and Transactions. On desktop it is a white pill across the top with the current page in ink. Below 1,024px it is a bar at the bottom that stays in view and clears the home indicator. It has three icons without words, a house, a rising line and opposing arrows, each a third of the bar. The current one stands on a mint pill with an edge in `action` and heavier lines, and nothing moves when it changes. A name appears above its icon only under a pointer or with the keyboard, and Escape puts it away. Screen readers always hear it. The bar marks the page, so on its app pages below 640px the title is there for screen readers only, except on Transactions, where a button shares its line. A page that is not in the menu, such as [the import of a file](<../apps/web/app/(shell)/transactions/import/page.tsx>), keeps its title on phones too.
 
-At the top right, a 44px [profile button](../apps/web/app/components/shell/profile-menu.tsx) opens a menu with Settings and Sign out. Pressing outside or Escape closes it. The demo offers Privacy instead of Sign out. Its “Demo” button, beside the profile, is the only place in the app that says what the demo is and links to how it was built. Settings holds passkeys and authenticator apps. Accounts and Investments are reached from Overview, at `/accounts` and `/investments`.
+At the top right, a 44px [profile button](../apps/web/app/components/shell/profile-menu.tsx) opens a menu with Settings and Sign out. Pressing outside or Escape closes it. The demo offers Privacy instead of Sign out. Its “Demo” button, beside the profile, is the only place in the app that says what the demo is and links to how it was built. Settings holds passkeys and authenticator apps. Accounts and Investments are reached from Overview, at `/overview#accounts` and `/investments`.
 
 When a transaction does not count, mute the merchant and use a regular-weight muted amount. Put a 14px line icon and a short label such as “Pending” under the merchant. Show a matched move once, unsigned, with two arrows and “Checking to Rewards card” in the Account column or phone account line. A single side keeps its sign and says “To” or “From”. Details repeat the label, explain why in one sentence and let you open the other side.
 

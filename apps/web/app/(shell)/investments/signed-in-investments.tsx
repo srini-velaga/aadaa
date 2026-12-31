@@ -2,15 +2,17 @@
 
 import {
   InvestmentAccounts,
+  InvestmentsTitle,
   LoadingInvestments,
 } from "../../components/investments/accounts";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
+import { investment } from "../accounts/handover";
 import { privateSource } from "./private";
 
 function load(session: Session) {
-  const source = privateSource(session);
-  return { source, accounts: source.loadInvestments() };
+  const source = privateSource(session, investment.take(session));
+  return { source, found: source.loadInvestments() };
 }
 
 export default function SignedInInvestments({ session }: { session: Session }) {
@@ -18,6 +20,9 @@ export default function SignedInInvestments({ session }: { session: Session }) {
   return investments ? (
     <InvestmentAccounts {...investments} signedIn />
   ) : (
-    <LoadingInvestments announce={false} />
+    <>
+      <InvestmentsTitle />
+      <LoadingInvestments announce={false} />
+    </>
   );
 }

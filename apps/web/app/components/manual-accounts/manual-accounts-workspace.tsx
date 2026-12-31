@@ -73,26 +73,31 @@ function AccountsTile({
 }
 
 /**
- * Tells what an archive did, because its account moves away with its own message, and what
- * else happened to the accounts below.
+ * Tells what archiving or restoring did, because the account moves away with its own
+ * message, and what else happened to the accounts below.
  */
-export function useArchiving(
-  onArchiveAccount: ManualAccountCallbacks["onArchiveAccount"],
-) {
+export function useArchiving({
+  onArchiveAccount,
+  onRestoreAccount,
+}: Pick<ManualAccountCallbacks, "onArchiveAccount" | "onRestoreAccount">) {
   const [archived, setArchived] = useState<string | null>(null);
   const ref = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (archived) ref.current?.focus();
   }, [archived]);
+  const telling =
+    (action: ManualAccountCallbacks["onArchiveAccount"]) =>
+    async (input: ArchiveManualAccountInput) => {
+      setArchived(null);
+      const result = await action(input);
+      if (result.ok) setArchived(result.message);
+      return result;
+    };
   return {
     status: <ArchiveStatus ref={ref}>{archived}</ArchiveStatus>,
     say: setArchived,
-    async archive(input: ArchiveManualAccountInput) {
-      setArchived(null);
-      const result = await onArchiveAccount(input);
-      if (result.ok) setArchived(result.message);
-      return result;
-    },
+    archive: telling(onArchiveAccount),
+    restore: onRestoreAccount && telling(onRestoreAccount),
   };
 }
 
@@ -170,15 +175,20 @@ export function ManualAccountsWorkspace({
   accounts,
   onCreateAccount,
   onArchiveAccount,
+  onRestoreAccount,
   ...actions
 }: ManualAccountCallbacks & { accounts: readonly ManualAccountRecord[] }) {
-  const { status, archive } = useArchiving(onArchiveAccount);
+  const { status, archive, restore } = useArchiving({
+    onArchiveAccount,
+    onRestoreAccount,
+  });
   return (
     <div className="relative grid grid-cols-1 gap-4">
       {status}
       <AccountLists
         accounts={accounts}
         onArchiveAccount={archive}
+        onRestoreAccount={restore}
         {...actions}
       />
       <CreateManualAccountForm onCreateAccount={onCreateAccount} />

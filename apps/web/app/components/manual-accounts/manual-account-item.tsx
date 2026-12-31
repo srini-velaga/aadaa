@@ -16,7 +16,11 @@ import {
   ChevronDown,
   History,
   Pencil,
+  RotateCcw,
 } from "lucide-react";
+import Link from "next/link";
+import { holdsCash } from "../cash-ahead/model";
+import { FORECAST } from "../cash-flow-view/return";
 import { BalanceHistory } from "./balance-history";
 import { CardRewards } from "../card-rewards/rewards";
 import { AccountIcon } from "../account-icon";
@@ -55,7 +59,7 @@ import {
   validateRenameAccount,
 } from "./manual-accounts.validation";
 
-type AccountActionPanel = "none" | "rename" | "balance" | "archive";
+type AccountActionPanel = "none" | "rename" | "balance" | "archive" | "restore";
 
 interface ManualAccountItemProps extends Omit<
   ManualAccountCallbacks,
@@ -74,6 +78,8 @@ export function ManualAccountItem({
   onRenameAccount,
   onRecordBalance,
   onArchiveAccount,
+  onRestoreAccount,
+  onOpenForecast,
   inBank = false,
   onRetryHistory,
   canImport = false,
@@ -144,14 +150,15 @@ export function ManualAccountItem({
       renameInputRef.current?.focus();
     } else if (activePanel === "balance") {
       balanceAmountInputRef.current?.focus();
-    } else if (activePanel === "archive") {
+    } else if (activePanel === "archive" || activePanel === "restore") {
       archiveCancelRef.current?.focus();
     } else if (restoreFocusTargetRef.current) {
       const target = restoreFocusTargetRef.current;
       restoreFocusTargetRef.current = null;
       if (target === "rename") renameTriggerRef.current?.focus();
       if (target === "balance") balanceTriggerRef.current?.focus();
-      if (target === "archive") archiveTriggerRef.current?.focus();
+      if (target === "archive" || target === "restore")
+        archiveTriggerRef.current?.focus();
     }
   }, [activePanel]);
 
@@ -163,7 +170,8 @@ export function ManualAccountItem({
   }, [busy]);
 
   function openPanel(panel: Exclude<AccountActionPanel, "none">) {
-    if (isArchived || busy || inFlightRef.current) return;
+    if (isArchived !== (panel === "restore") || busy || inFlightRef.current)
+      return;
     operationIdRef.current += 1;
     setPanelError(null);
     setFieldErrors({});
@@ -318,7 +326,8 @@ export function ManualAccountItem({
     }
   }
 
-  async function handleArchiveConfirm() {
+  /** Once it is done the account moves to another list, which tells what was done. */
+  async function move(action: typeof onArchiveAccount, unclear: string) {
     if (busy || inFlightRef.current) return;
     setPanelError(null);
 
@@ -326,21 +335,18 @@ export function ManualAccountItem({
     inFlightRef.current = true;
     setBusy(true);
     try {
-      const result = await onArchiveAccount({ accountId: account.id });
+      const result = await action({ accountId: account.id });
       if (!isMountedRef.current) return;
       if (!result.ok) {
         if (operationIdRef.current !== submittedOpId) return;
         setPanelError(result.error);
       }
-      // Once archived it moves to another list, which tells what was done.
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
       if (!isMountedRef.current || operationIdRef.current !== submittedOpId) {
         return;
       }
-      setPanelError(
-        "Could not confirm the archive. Reload and check the account.",
-      );
+      setPanelError(unclear);
     } finally {
       inFlightRef.current = false;
       if (isMountedRef.current) {
@@ -348,6 +354,20 @@ export function ManualAccountItem({
       }
     }
   }
+
+  const handleArchiveConfirm = () =>
+    move(
+      onArchiveAccount,
+      "Could not confirm the archive. Reload and check the account.",
+    );
+
+  const handleRestore = () =>
+    onRestoreAccount &&
+    move(
+      onRestoreAccount,
+      "Could not confirm that it is back. Reload and check the account.",
+    );
+  const moves = activePanel === "archive" || activePanel === "restore";
 
   const currentBalance = account.currentBalance;
   const trimmedDraftAmount = balanceDraft.amount.trim();
@@ -370,6 +390,8 @@ export function ManualAccountItem({
   const Heading = inBank ? "h4" : "h3";
   const canEdit = !account.readOnly && !isArchived;
   const canArchive = canEdit || (account.archivable && !isArchived);
+  // One that a bank's account goes on with comes back with the answer about it.
+  const canRestore = isArchived && !!onRestoreAccount && !account.continuedBy;
   const hasHistory =
     !loadingHistory && !(account.historyFailed && onRetryHistory);
   const historyToggle = {
@@ -388,7 +410,7 @@ export function ManualAccountItem({
       >
         {inBank ? null : <AccountIcon kind={account.accountType} />}
         <div className="flex min-w-0 grow basis-40 flex-wrap items-center justify-between gap-x-4">
-          <div className="min-w-0 grow basis-28">
+          <div className="min-w-0 grow basis-20">
             <Heading
               id={headingId}
               ref={headingRef}
@@ -449,6 +471,21 @@ export function ManualAccountItem({
       {account.accountType === "credit_card" && !isArchived && (
         <CardRewards id={account.id} />
       )}
+      {onOpenForecast &&
+        holdsCash({
+          kind: account.accountType,
+          archived_at: account.archivedAt,
+          currency: account.currency,
+        }) && (
+          <Link
+            href={FORECAST}
+            prefetch={false}
+            onNavigate={() => onOpenForecast(account.id)}
+            className="inline-flex min-h-11 items-center gap-1 rounded-lg text-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            Next 30 days
+          </Link>
+        )}
       {account.archivedAt ? (
         <p className="mt-2 text-sm leading-6 text-muted">
           Archived on{" "}
@@ -550,6 +587,27 @@ export function ManualAccountItem({
               History
             </button>
           )}
+          {canRestore && (
+            <button
+              ref={archiveTriggerRef}
+              type="button"
+              disabled={busy}
+              aria-expanded={
+                account.mayBeTwice ? activePanel === "restore" : undefined
+              }
+              onClick={() =>
+                !account.mayBeTwice
+                  ? void handleRestore()
+                  : activePanel === "restore"
+                    ? closePanel(false)
+                    : openPanel("restore")
+              }
+              className={ACTION_BUTTON_CLASS}
+            >
+              <RotateCcw size={16} aria-hidden />
+              {busy ? "Restoring…" : "Restore"}
+            </button>
+          )}
           {canArchive && (
             <button
               ref={archiveTriggerRef}
@@ -567,6 +625,13 @@ export function ManualAccountItem({
               Archive
             </button>
           )}
+        </div>
+      ) : null}
+
+      {isArchived && !moves && panelError ? (
+        <div role="alert" className={`${ERROR_BOX_CLASS} mt-3`}>
+          <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden />
+          <span>{panelError}</span>
         </div>
       ) : null}
 
@@ -818,7 +883,7 @@ export function ManualAccountItem({
         </form>
       ) : null}
 
-      {activePanel === "archive" ? (
+      {moves ? (
         <div
           role="alertdialog"
           aria-labelledby={archiveTitleId}
@@ -827,14 +892,15 @@ export function ManualAccountItem({
           className="mt-4 rounded-2xl border border-warning bg-caution p-4"
         >
           <h4 id={archiveTitleId} className="font-bold text-warning">
-            Archive {account.name}?
+            {isArchived ? "Restore" : "Archive"} {account.name}?
           </h4>
           <p
             id={archiveDescId}
             className="mt-1.5 text-sm leading-6 text-warning"
           >
-            History is retained. Archiving removes this account from current
-            totals.
+            {isArchived
+              ? `aadaa already reads ${account.institutionName} again. If this account is there too, its money counts twice.`
+              : "History is retained. Archiving removes this account from current totals."}
           </p>
 
           {panelError ? (
@@ -858,10 +924,18 @@ export function ManualAccountItem({
               ref={panelSubmitRef}
               type="button"
               disabled={busy}
-              onClick={handleArchiveConfirm}
+              onClick={() =>
+                void (isArchived ? handleRestore() : handleArchiveConfirm())
+              }
               className={CONFIRM_ARCHIVE_CLASS}
             >
-              {busy ? "Archiving…" : "Confirm archive"}
+              {isArchived
+                ? busy
+                  ? "Restoring…"
+                  : "Restore anyway"
+                : busy
+                  ? "Archiving…"
+                  : "Confirm archive"}
             </button>
           </div>
         </div>

@@ -1,23 +1,23 @@
-import { loadHistory } from "../accounts/history";
-import { rewardsSource } from "../accounts/rewards";
-import { readHoldings } from "../investments/holdings";
 import { ownCategorySource, withNames } from "../transactions/own-categories";
 import type { AlertList } from "../../components/overview/alert-model";
-import { handOverBank, payment, quarter } from "../accounts/handover";
+import { investment, payment } from "../accounts/handover";
 import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
 import type { OverviewSource } from "../../components/overview/reports";
 import { orNoMerchants } from "../../components/spending/merchants-answer";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
 import { handOver } from "../transactions/handover";
-import { inTurn } from "../transactions/private";
+import {
+  inTurn,
+  privateSource as transactionSource,
+} from "../transactions/private";
+import { EMPTY_TRANSACTION_FILTERS } from "../../components/transactions/transactions.filters";
 import { watchSource } from "../trends/watches";
 import { together } from "../../components/overview/payments";
 import { cashAheadSource } from "../trends/cash-ahead";
 import { goalSource } from "../trends/goals";
 import { monthlyPlanSource } from "../trends/monthly-plan";
 import { paydaySource } from "../trends/paydays";
-import { sendToForecast } from "../../components/cash-flow-view/return";
 import { loadRecurring } from "./recurring/private";
 
 /** Reads the signed-in owner's reports from the browser. */
@@ -30,20 +30,19 @@ export function privateSource(session: Session): OverviewSource {
   );
   return {
     sessionId: owner,
-    rewards: rewardsSource(session),
     paydays: paydaySource(session),
     cashAhead: cashAheadSource(session),
     goals: goalSource(session),
     monthlyPlan: monthlyPlanSource(session),
-    openCashAhead: (id) => sendToForecast({ sessionId: owner }, id),
-    loadHistory: (id) =>
-      current() ? loadHistory(session, id) : Promise.resolve(null),
-    loadHoldings: (id) =>
-      current() ? readHoldings(session, id) : Promise.resolve(null),
-    openQuarter: (value) => {
-      if (current()) quarter.send(session, value);
+    async loadRecent() {
+      if (!current()) return null;
+      const answer = await transactionSource(session).loadPage({
+        filters: EMPTY_TRANSACTION_FILTERS,
+        cursor: null,
+      });
+      return answer.ok ? answer.page.items : null;
     },
-    openBank: (id) => handOverBank(session, id),
+    openInvestment: (id) => investment.send(session, id),
     loadAlerts: () =>
       next(() =>
         readPrivate(session, (api, options) => api.GET("/v1/alerts", options)),

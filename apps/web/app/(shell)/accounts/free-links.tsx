@@ -10,12 +10,12 @@ export const linksUsed = ({ used, limit }: Links) =>
 
 /** What takes the place of connecting a bank once every link is used. */
 export const NONE_LEFT =
-  "You have used all your free bank links. You can still upload a file or type an account in.";
+  "You have used all your free bank links. You can still upload a file or enter an account by hand.";
 
 /** How to go on with a bank that can only be connected as new. */
 export const connectAsNew = (links: Links | null) =>
   links && noneLeft(links)
-    ? "You have no free bank link left, so you can’t connect it again. Its accounts keep their history, and their last balances still count. Archive them before you upload a file or type the account in."
+    ? "You have no free bank link left, so you can’t connect it again. Its accounts keep their history, and their last balances still count. Archive them before you upload a file or enter the account by hand."
     : "To go on, archive its accounts, then connect the bank as new. That uses another free bank link.";
 
 /** What people read before they link a bank. */
@@ -32,7 +32,7 @@ export function FreeLinks({ links }: { links: Links }) {
         Disconnecting a bank does not free up a link. Repairing a connection
         does not use one.
       </p>
-      <p>Uploads and accounts you type in are always free.</p>
+      <p>Uploads and accounts you enter by hand are always free.</p>
       <p className="text-muted">{linksUsed(links)}.</p>
     </div>
   );

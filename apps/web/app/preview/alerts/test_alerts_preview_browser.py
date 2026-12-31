@@ -52,7 +52,7 @@ def test_decisions(page: Page, preview_url: str, width: int) -> None:
     strip = page.get_by_role("region", name="Outstanding actions")
     links = strip.get_by_role("link")
     expect(links).to_have_count(2)
-    expect(links.first).to_have_attribute("href", "/accounts")
+    expect(links.first).to_have_attribute("href", "/overview#accounts")
     expect(links.last).to_have_attribute("href", "/transactions#review")
     expect(links.last).to_contain_text("2 items need review")
     expect(tile).to_be_hidden()

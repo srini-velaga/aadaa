@@ -36,7 +36,9 @@ const report: Report = {
 };
 /** An account without a figure leaves the last month out of the history. */
 const cut = report.history.map((point, index) =>
-  index === 3 ? { ...point, amount: null, partial: true } : point,
+  index === 3
+    ? { ...point, amount: null, partial: true }
+    : { ...point, amount: point.amount ?? "21000" },
 );
 const render = (changes: Partial<Report> = {}) =>
   renderToStaticMarkup(<NetWorth report={{ ...report, ...changes }} />);
@@ -76,7 +78,7 @@ it("breaks the line where other accounts counted, also between reported days", (
   expect(line.match(/M/g)).toHaveLength(2);
 });
 
-it("keeps the total, and says where a history without a change starts", () => {
+it("keeps the total, and claims no change between different accounts", () => {
   const none = { amount: null, percent: null };
   const history = report.history.map((point, index) => ({
     ...point,
@@ -86,10 +88,8 @@ it("keeps the total, and says where a history without a change starts", () => {
   }));
   const change = { ...report.change, ...none, baseline: null };
   const html = render({ history, change });
-  expect(html).toContain("History starts Dec 2025</p>");
-  expect(html).not.toContain("Change unavailable");
+  expect(html).not.toMatch(/data-part="change"[^>]*>[^<]*<strong|unavailable/i);
   expect(html).toContain("$21,429");
-  expect(html).toContain("Cash + investments − debt");
 });
 
 it.each(["0", "-642.18"])("shows a total of %s as it is", (net_worth) => {
@@ -143,15 +143,13 @@ it("reads the last month's partial total where the hills have none", () => {
   );
 });
 
-it.each<[string, Partial<Report>, string | null]>([
-  ["which has no figure", { history: cut }, null],
-  ["as the total is now partial", { history: cut }, "18000"],
-  ["as there is no figure now", { history: cut, net_worth: null }, "18000"],
-])("says that a change is unavailable, %s", (reason, changes, baseline) => {
-  const change = { ...report.change, amount: null, percent: null, baseline };
-  expect(render({ ...changes, change })).toContain(
-    `Change unavailable</strong> since Aug 31, 2025, ${reason}`,
-  );
+it("says nothing about a change that nobody can tell", () => {
+  const change = { ...report.change, amount: null, percent: null };
+  for (const net_worth of [report.net_worth, null]) {
+    const html = render({ history: cut, change, net_worth });
+    expect(html).toContain('role="slider"');
+    expect(html).not.toMatch(/since Aug 31|Change unavailable/);
+  }
 });
 
 it("draws one month day by day", () => {
@@ -180,7 +178,63 @@ it("draws nothing when no month is known", () => {
   const history = report.history.map((point) => ({ ...point, amount: null }));
   const html = render({ history, net_worth: null });
   expect(html).not.toContain('role="slider"');
-  expect(html).toContain("No net worth is known for this period yet.");
+  expect(html).toContain("No USD balance is known yet.");
+});
+
+const daily = (amounts: (string | null)[], joined = 0) => {
+  const start = Date.UTC(2025, 11, 31) - (amounts.length - 1) * 86_400_000;
+  return amounts.map((amount, index) => {
+    const day = new Date(start + index * 86_400_000).toISOString().slice(0, 10);
+    const none = { amount: null, percent: null };
+    return {
+      day,
+      period: day,
+      amount,
+      partial: amount === null,
+      change: index === joined ? none : same,
+      change_to_end: index < joined ? none : { amount: "12", percent: "1.00" },
+    };
+  });
+};
+const young = (amounts: (string | null)[], joined = 0) => {
+  const recent = {
+    ...report,
+    interval: "day" as const,
+    change: { ...report.change, baseline: null, amount: null, percent: null },
+    history: daily(amounts, joined),
+  };
+  return renderToStaticMarkup(
+    <NetWorth
+      report={{ ...report, history: report.history.slice(3), recent }}
+    />,
+  );
+};
+
+it("keeps a few days of balances to a line of text", () => {
+  const html = young([null, "11", "12", "13"]);
+  expect(html).toContain("Tracking this balance since Dec 29");
+  expect(html).not.toMatch(/role="slider"|View data|High|<strong/);
+  expect(young(["21429.52"])).not.toContain("Tracking");
+});
+
+it("draws two weeks by day, from where the same accounts count", () => {
+  const days = Array.from({ length: 20 }, (_, day) => String(100 + day));
+  const html = young(days, 3);
+  expect(html).toContain('aria-label="Net worth by day"');
+  expect(slider(html)).toContain('aria-valuemax="17"');
+  expect(html).toContain("+$12.00 (+1.00%)</strong> since Dec 15, 2025");
+  // Too few of them are left where an account came later.
+  expect(young(days, 15)).not.toContain('role="slider"');
+});
+
+it("leaves the unused months before the first balance out", () => {
+  const empty = { ...report.history[0], amount: null, partial: true };
+  const history = [
+    { ...empty, period: "2025-07", day: "2025-07-31" },
+    { ...empty, period: "2025-08", day: "2025-08-31" },
+    ...report.history,
+  ];
+  expect(slider(render({ history }))).toContain('aria-valuemax="4"');
 });
 
 type Estimate = NonNullable<Report["estimated_history"]>;
@@ -250,14 +304,15 @@ it("tells screen readers that a change is estimated", () => {
     ...point,
     change_to_end: none,
   }));
-  expect(guess({ change: null, history })).toContain(
-    "Change unavailable</strong> since Aug 31, 2025, as no earlier day has the same accounts",
+  expect(guess({ change: null, history })).not.toMatch(
+    /Change unavailable|<strong>[+-]/,
   );
-  expect(guess({ change: null })).toContain("History starts Sep 2025</p>");
 });
 
 it("names an estimated month to screen readers, also when it is partial", () => {
-  const history = estimate.history.slice(0, 3);
+  const history = estimate.history
+    .slice(0, 3)
+    .map((point, index) => (index ? point : { ...point, amount: "3900" }));
   expect(slider(guess({ history }))).toContain(
     'Nov 2025: $4,100.00 (estimated). +$100.00 (+2.50%) from Oct 2025"',
   );
@@ -278,9 +333,9 @@ it("names the estimated months in the table", () => {
 
 it("says in a few words what the dashed line is, and the rest on request", () => {
   const html = guess({ left_out: ["ira"] });
-  expect(html).toContain("</time>. The dashed line is an estimate.</p>");
+  expect(html).toContain("The dashed line is an estimate.</p>");
   const folded = /<details.*?<\/details>/.exec(html)![0];
-  expect(folded).toContain("1 of 1 accounts included</summary>");
+  expect(folded).toContain("About this total</summary>");
   for (const words of [
     "worked out from your transactions up to Dec 26, 2025. A missing one makes every earlier day wrong.",
     "Not in the hills, because past balances are not known: My IRA.",
@@ -342,6 +397,9 @@ it("keeps the same two birds beside the sun without a gap or a drawable history"
     expect(html.match(/hills-birds/g)).toHaveLength(1);
     const birds = html.split("hills-birds")[1].split("</svg>")[0];
     expect(birds.match(/<path/g)).toHaveLength(2);
-    expect(birds).not.toMatch(/hidden|invisible/);
+    // Only very large text on a phone takes their place.
+    expect(birds.replace("@max-[15rem]:hidden", "")).not.toMatch(
+      /hidden|invisible/,
+    );
   }
 });

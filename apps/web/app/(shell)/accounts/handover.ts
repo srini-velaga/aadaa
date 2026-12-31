@@ -1,15 +1,14 @@
-import type { Quarter } from "../../components/card-rewards/model";
 import type { Session } from "../../session/session";
 
 /** One visit in this tab, by the same owner only. */
-function handover<T = string>() {
-  let waiting: { owner: string; id: T } | undefined;
+function handover() {
+  let waiting: { owner: string; id: string } | undefined;
   function drop() {
     waiting = undefined;
   }
   return {
     drop,
-    send(session: Session, id: T) {
+    send(session: Session, id: string) {
       const owner = session.getSnapshot().sessionId;
       waiting = owner ? { owner, id } : undefined;
     },
@@ -22,11 +21,8 @@ function handover<T = string>() {
     },
   };
 }
-export const {
-  send: handOverBank,
-  drop: dropBank,
-  take: takeBank,
-} = handover();
 
-export const quarter = handover<Quarter>();
+/** One recurring payment, for its own page. */
 export const payment = handover();
+/** The account that Investments opens. */
+export const investment = handover();

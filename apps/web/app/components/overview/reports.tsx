@@ -1,7 +1,15 @@
 "use client";
 
 import type { components } from "@finance/api-client";
-import { use, useEffect, useRef, useState, useTransition } from "react";
+import {
+  Suspense,
+  use,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import {
   Retry,
   Section,
@@ -9,15 +17,22 @@ import {
   useLatestAnswer,
   useRequest,
 } from "../report";
-import type { Quarter } from "../card-rewards/model";
 import { Alerts } from "./alerts";
 import type { AlertList } from "./alert-model";
-import {
-  AccountGroups,
-  AccountLinks,
-  type DetailSource,
-} from "./account-groups";
+import { DemoAccountsSheet } from "../accounts/demo-accounts-sheet";
+import { AccountsSheetState } from "../accounts/sheet-state";
+import type { TransactionRecord } from "../transactions/transactions.types";
+import { AccountsTile } from "./accounts-tile";
 import { Balances } from "./balances";
+import {
+  fitHistory,
+  isTall,
+  periodsFor,
+  withoutTheEmptyStart,
+  type FittedOverview,
+} from "./history-range";
+import { activityScope, MonthSoFar } from "./month-so-far";
+import { RecentActivity } from "./recent-activity";
 import type { PaydaySource } from "../paydays/draft";
 import type { CashAheadSource } from "../cash-ahead/model";
 import type { GoalSource } from "../goals/model";
@@ -25,7 +40,7 @@ import type { MonthlyPlanSource } from "../monthly-plan/model";
 import type { Forecast, OpenPayment } from "./payments";
 import type { LoadMonth } from "./expected-detail";
 
-import { NetWorth, NetWorthFrame } from "./net-worth";
+import { FailedNetWorth, NetWorth } from "./net-worth";
 import {
   firstMonth,
   overviewRange,
@@ -40,14 +55,18 @@ import { PeriodChoice } from "./period-choice";
 import { FailedTile, LoadingTile } from "./tile";
 import type { WatchSource } from "../watching/model";
 
+type Schema = components["schemas"];
+
 /** Null means that something could not be loaded. */
-export interface OverviewSource extends DetailSource {
+export interface OverviewSource {
   sessionId?: string | null;
+  /** The latest transactions, newest first. */
+  loadRecent: () => Promise<readonly TransactionRecord[] | null>;
+  /** Before a link to one account on Investments. Left out in the demo. */
+  openInvestment?: (id: string) => void;
   loadAlerts: () => Promise<AlertList | null>;
   readAlert?: (id: string) => Promise<AlertList | null>;
   bringAlertsBack?: () => Promise<AlertList | null>;
-  openQuarter?: (value: Quarter) => void;
-  openBank?: (id: string) => void;
   loadBreakdown: (
     interval: components["schemas"]["Interval"],
   ) => Promise<components["schemas"]["Breakdown"] | null>;
@@ -91,24 +110,37 @@ export interface OverviewSource extends DetailSource {
 /** The first answer to each request, which the page asks for before it shows. */
 export interface OverviewRequests {
   alerts: ReturnType<OverviewSource["loadAlerts"]>;
-  balances: ReturnType<OverviewSource["loadOverview"]>;
+  balances: Promise<FittedOverview | null>;
+  recent: ReturnType<OverviewSource["loadRecent"]>;
   flow: ReturnType<OverviewSource["loadCashFlow"]>;
   accounts: ReturnType<OverviewSource["loadAccounts"]>;
+  /** Whether what was kept can be said. Only the demo, which never changes, knows it. */
+  kept?: Promise<boolean>;
   review?: {
     initial: Promise<number | null>;
     load: () => Promise<number | null>;
   };
 }
 
+const columns = "grid grid-cols-1 items-start gap-4 lg:grid-cols-[1.08fr_1fr]";
+
 export function PendingReports() {
-  return (
-    <>
-      <PeriodChoice period={YEAR} />
-      <NetWorth announce={false} />
-      <p className="min-h-11 text-sm text-muted">Loading alerts…</p>
-      <LoadingTile name="Accounts" announce={false} />
-    </>
-  );
+  return <NetWorth announce={false} />;
+}
+
+/**
+ * What is below the summary waits for its first answer, because nobody knows before that
+ * how tall it gets. A failure is an answer too.
+ */
+function AfterSummary({
+  first,
+  children,
+}: {
+  first: OverviewRequests["balances"];
+  children: ReactNode;
+}) {
+  use(first);
+  return children;
 }
 
 /**
@@ -125,18 +157,26 @@ function usePeriod(
   const [answered, setAnswered] = useState(false);
   const [changing, startChange] = useTransition();
   const latest = useRef<{ month?: string; day?: string }>({});
+  /** The answers from before the page showed, until something has changed since. */
+  const first = useRef<{ balances: typeof balances; flow: typeof flow } | null>(
+    {
+      balances,
+      flow,
+    },
+  );
 
   // Without a range the API answers for its latest data. The first answers did the same,
   // and one that failed is asked for again.
   async function latestMonth() {
     latest.current.month ??= (
-      (await flow) ?? (await source.loadCashFlow())
+      (await first.current?.flow) ?? (await source.loadCashFlow())
     )?.months.at(-1)?.period;
     return latest.current.month;
   }
   async function latestDay() {
-    latest.current.day ??= ((await balances) ?? (await source.loadOverview()))
-      ?.day;
+    latest.current.day ??= (
+      (await first.current?.balances) ?? (await source.loadOverview())
+    )?.day;
     return latest.current.day;
   }
   async function loadOverview(of: Period) {
@@ -145,9 +185,16 @@ function usePeriod(
       // Net worth can do without cash flow.
       latestMonth().catch(() => undefined),
     ]);
-    return day ? source.loadOverview(overviewRange(of, day, month)) : null;
+    return day
+      ? fitHistory(
+          source.loadOverview(overviewRange(of, day, month)),
+          source.loadOverview,
+        )
+      : null;
   }
-  const overview = useRequest(balances, () => loadOverview(period));
+  const overview = useRequest<FittedOverview>(balances, () =>
+    loadOverview(period),
+  );
   // Newer data can arrive while the page is open. An answer that ends later than expected
   // is longer than its period, so the right one is asked for.
   async function loadCashFlow(of: Period) {
@@ -188,12 +235,30 @@ function usePeriod(
     latest.current = { month, day: worth.day };
     startChange(() =>
       change(async () => {
-        const next = await source.loadOverview(wanted).catch(() => null);
+        const next = await fitHistory(
+          source.loadOverview(wanted),
+          source.loadOverview,
+        ).catch(() => null);
         // Nobody asked for this at first, so a failure leaves what is there.
         return next ?? (chosen ? null : worth);
       }),
     );
   });
+
+  // What there is to choose from only a year can tell, and it stays for the others.
+  const [year, setYear] = useState<FittedOverview | null>();
+  if (
+    period === YEAR &&
+    !changing &&
+    worthIs.current &&
+    worth !== year &&
+    worth
+  )
+    setYear(worth);
+  // Which accounts have any activity does not depend on the choice either.
+  const [covered, setCovered] = useState<Schema["CashFlow"]>();
+  if (period === YEAR && !changing && flowsAre.current && flows !== covered)
+    if (flows) setCovered(flows);
 
   // Once a choice is answered, a refresh of it stays quiet: the old figures still hold.
   if (settled && !answered) setAnswered(true);
@@ -209,6 +274,18 @@ function usePeriod(
           ? `Net worth is for the ${period.words}.`
           : "",
     overview,
+    cashFlow,
+    year,
+    covered: covered ?? flows ?? null,
+    periods: periodsFor(year, month),
+    /** After something was added, archived or read from a bank. */
+    refresh(changed: boolean) {
+      first.current = null;
+      latest.current = {};
+      asked.current = undefined;
+      overview.refresh(changed);
+      cashFlow.refresh(changed);
+    },
     choose(next: Period) {
       setPeriod(next);
       setChosen(true);
@@ -221,82 +298,248 @@ function usePeriod(
   };
 }
 
-export function Reports({
+/** What the owner has put away counts nowhere on the page. */
+const active = (accounts?: Awaited<OverviewRequests["accounts"]>) =>
+  accounts?.filter(({ archived_at }) => archived_at === null) ?? null;
+
+/** The sections beside the accounts. Each loads and fails by itself. */
+function Activity({
+  source,
+  kept,
+  cashFlow,
+  covered,
+  recent,
+  accounts,
+}: {
+  source: OverviewSource;
+  kept: OverviewRequests["kept"];
+  cashFlow: ReturnType<typeof useRequest<Schema["CashFlow"]>>;
+  /** What tells the accounts that have activity. */
+  covered: Pick<Schema["CashFlow"], "coverage"> | null;
+  recent: ReturnType<typeof useRequest<readonly TransactionRecord[]>>;
+  accounts: Awaited<OverviewRequests["accounts"]>;
+}) {
+  const names = active(accounts);
+  const seen = useAnswer(recent.request)?.map(({ accountId }) => accountId);
+  // A transaction can be on screen without counting in the month, such as a pending one
+  // or one in another currency.
+  const counted = covered && activityScope(covered, names);
+  const listed = covered && activityScope(covered, names, seen);
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      <Section
+        {...cashFlow}
+        name="This month"
+        fallback={<LoadingTile name="This month" />}
+        failureWrapper={FailedTile}
+      >
+        {(report) => (
+          <MonthSoFar
+            report={report}
+            scope={counted}
+            checks={source}
+            kept={kept}
+          />
+        )}
+      </Section>
+      <Section
+        {...recent}
+        name="Recent activity"
+        fallback={<LoadingTile name="Recent activity" />}
+        failureWrapper={FailedTile}
+      >
+        {(items) => (
+          <RecentActivity items={items} accounts={accounts} scope={listed} />
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function Page({
   source,
   balances,
   flow,
   accounts,
+  kept,
+  recent: firstRecent,
   review,
   alerts,
   signedIn = false,
-}: OverviewRequests & { source: OverviewSource; signedIn?: boolean }) {
-  const { period, choose, changing, message, overview } = usePeriod(
-    source,
-    balances,
-    flow,
-  );
+  accountsSheet,
+}: ReportsProps) {
+  const {
+    period,
+    choose,
+    changing,
+    message,
+    overview,
+    cashFlow,
+    year,
+    covered,
+    periods,
+    refresh,
+  } = usePeriod(source, balances, flow);
   const list = useRequest(accounts, source.loadAccounts);
+  const notices = useRequest(alerts, source.loadAlerts);
+  const recent = useRequest(firstRecent, source.loadRecent);
   // Always count the same queue as Transactions, independent of the chosen range.
-  const questions = useRequest<number | components["schemas"]["CashFlow"]>(
+  const questions = useRequest<number | Schema["CashFlow"]>(
     review?.initial ?? flow,
     review?.load ?? source.loadCashFlow,
   );
   const queue = useAnswer(questions.request);
   const count =
     typeof queue === "number" ? queue : queue?.transfers_to_review.length;
-  const names = useAnswer(list.request) ?? null;
+  const all = useAnswer(list.request);
+  const names = active(all);
+  const whole =
+    !!year && withoutTheEmptyStart(year.history).length < year.history.length;
   return (
     <>
-      <PeriodChoice
-        period={period}
-        hidden={names?.length === 0}
-        changing={changing}
-        message={message}
-        onChoose={choose}
-      />
       <Section
         {...overview}
         name="Net worth"
         fallback={<NetWorth />}
-        failureWrapper={NetWorthFrame}
+        failureWrapper={FailedNetWorth}
       >
         {(report) => (
-          <Balances report={report} accounts={names} signedIn={signedIn} />
+          <Balances
+            report={report}
+            accounts={all ?? null}
+            archived={all && all.length > 0}
+            signedIn={signedIn}
+            tall={isTall(year)}
+          />
         )}
       </Section>
-      <Alerts
-        source={source}
-        initial={alerts}
-        count={count}
-        accounts={list.request}
-      />
-      {queue === undefined && (
-        <p role="status" className="sr-only">
-          Loading questions…
-        </p>
+      {periods.length > 0 && (
+        <PeriodChoice
+          period={period}
+          periods={periods}
+          whole={whole}
+          changing={changing}
+          message={message}
+          onChoose={choose}
+        />
       )}
-      {queue === null && (
-        <Retry name="Questions to review" retry={questions.retry} />
+      <Suspense>
+        <AfterSummary first={balances}>
+          <Alerts
+            source={source}
+            request={notices}
+            count={count}
+            accounts={list.request}
+          >
+            {queue === undefined && (
+              <p role="status" className="sr-only">
+                Loading questions…
+              </p>
+            )}
+            {queue === null && review && (
+              <Retry name="Questions to review" retry={questions.retry} />
+            )}
+            {all?.length !== 0 && (
+              <div className={names?.length === 0 ? "" : columns}>
+                {names?.length !== 0 && (
+                  <Section
+                    {...list}
+                    name="Accounts"
+                    fallback={<LoadingTile name="Accounts" />}
+                    failureWrapper={FailedTile}
+                  >
+                    {(items) => (
+                      <Suspense
+                        fallback={
+                          <AccountsTile
+                            accounts={items}
+                            report={null}
+                            links={source}
+                            signedIn={signedIn}
+                          />
+                        }
+                      >
+                        <KnownAccounts
+                          accounts={items}
+                          request={overview.request}
+                          links={source}
+                          signedIn={signedIn}
+                        />
+                      </Suspense>
+                    )}
+                  </Section>
+                )}
+                <Activity
+                  source={source}
+                  kept={kept}
+                  cashFlow={
+                    review
+                      ? cashFlow
+                      : {
+                          ...cashFlow,
+                          // The questions come from the same report there.
+                          retry() {
+                            cashFlow.retry();
+                            questions.retry();
+                          },
+                        }
+                  }
+                  covered={covered}
+                  recent={recent}
+                  accounts={all ?? null}
+                />
+              </div>
+            )}
+          </Alerts>
+        </AfterSummary>
+      </Suspense>
+      {accountsSheet ? (
+        accountsSheet((what) => {
+          notices.refresh(false);
+          if (what === "banks") return;
+          const changed = what === "figures";
+          refresh(changed);
+          list.refresh(changed);
+          recent.refresh(changed);
+          questions.refresh(false);
+        }, all ?? null)
+      ) : (
+        <DemoAccountsSheet accounts={list} report={overview.request} />
       )}
-      <Section
-        {...list}
-        name="Accounts"
-        fallback={<LoadingTile name="Accounts" />}
-        failureWrapper={FailedTile}
-      >
-        {(items) =>
-          items.length > 0 && (
-            <div className="grid min-h-64 grid-cols-1 content-start gap-4">
-              <AccountGroups
-                accounts={items}
-                report={use(overview.request)}
-                source={source}
-              />
-              <AccountLinks signedIn={signedIn} />
-            </div>
-          )
-        }
-      </Section>
     </>
+  );
+}
+
+/** The accounts don't wait for the total. */
+function KnownAccounts({
+  request,
+  ...tile
+}: Omit<Parameters<typeof AccountsTile>[0], "report"> & {
+  request: OverviewRequests["balances"];
+}) {
+  return <AccountsTile {...tile} report={use(request)} />;
+}
+
+/**
+ * What changed in the sheet. Newer balances alone may still fail to load, and then the
+ * ones on screen stay. The banks alone only decide what needs a sign-in.
+ */
+export type OnChanged = (what: "figures" | "balances" | "banks") => void;
+
+type ReportsProps = OverviewRequests & {
+  source: OverviewSource;
+  signedIn?: boolean;
+  /** Where people sign in, given what to do after they changed something in it. */
+  accountsSheet?: (
+    onChanged: OnChanged,
+    accounts: Awaited<OverviewRequests["accounts"]>,
+  ) => ReactNode;
+};
+
+export function Reports(props: ReportsProps) {
+  return (
+    <AccountsSheetState>
+      <Page {...props} />
+    </AccountsSheetState>
   );
 }

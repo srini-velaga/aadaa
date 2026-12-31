@@ -240,6 +240,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/accounts/{account_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore
+         * @description Bring an archived account back into current totals.
+         *
+         *     It counts again on every day since its first balance, as if it was never archived.
+         *     Restoring an account that is not archived changes nothing.
+         */
+        post: operations["restore_v1_accounts__account_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/alerts": {
         parameters: {
             query?: never;
@@ -1214,6 +1237,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/demo/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Portfolio
+         * @description Read the same for the synthetic owner, without signing in.
+         */
+        get: operations["demo_portfolio_v1_demo_portfolio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/demo/recaps": {
         parameters: {
             query?: never;
@@ -1705,6 +1748,26 @@ export interface paths {
          * @description Remove a planned payment. One that is gone is fine. Transactions stay.
          */
         delete: operations["delete_planned_payment_v1_planned_payments__plan_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/portfolio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portfolio
+         * @description Read all active investment accounts together, in USD.
+         */
+        get: operations["portfolio_v1_portfolio_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3003,6 +3066,21 @@ export interface components {
             transfers_to_review: components["schemas"]["Transfer"][];
             /** Warnings */
             warnings: components["schemas"]["DataWarning"][];
+        };
+        /** CashPart */
+        CashPart: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Amount */
+            amount: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
         };
         /** CashProjections */
         CashProjections: {
@@ -5707,6 +5785,147 @@ export interface components {
              */
             percent: string | null;
         };
+        /** Portfolio */
+        Portfolio: {
+            /** Accounts */
+            accounts: components["schemas"]["PortfolioAccount"][];
+            /** @description Null when no account reported it. */
+            cash: components["schemas"]["PortfolioCash"] | null;
+            /**
+             * Cash Unavailable
+             * @description Accounts whose holdings came without cash.
+             */
+            cash_unavailable: string[];
+            /**
+             * Coverage
+             * @description valued divided by the value, rounded to six places. Null when an account's value is missing, the value is zero or negative, or valued is negative.
+             */
+            coverage: string | null;
+            /**
+             * Currency
+             * @default USD
+             * @constant
+             */
+            currency: "USD";
+            /** Positions */
+            positions: components["schemas"]["PortfolioPosition"][];
+            /**
+             * Value
+             * @description Every active investment account's latest reported value once, where it is known and in this currency. Null when none is. The accounts say what is missing.
+             */
+            value: string | null;
+            /**
+             * Valued
+             * @description Cash and valued positions together, which the shares are of. This explains the value. Never add it to that value or use it instead.
+             */
+            valued: string | null;
+        };
+        /** PortfolioAccount */
+        PortfolioAccount: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** @description As in the account's own holdings, in its own currency. */
+            account_value: components["schemas"]["AccountValue"] | null;
+            /** Currency */
+            currency: string;
+            /**
+             * Holdings As Of
+             * @description Null when its holdings were never fully reported.
+             */
+            holdings_as_of: string | null;
+            /** Institution Name */
+            institution_name: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @description Whether the portfolio's value includes it. Nothing of an unsupported one is included, because it is in another currency. The holdings of one without a value are listed all the same.
+             * @enum {string}
+             */
+            status: "counted" | "no_value" | "unsupported";
+        };
+        /** PortfolioCash */
+        PortfolioCash: {
+            /**
+             * Amount
+             * @description In the account currency. Negative is owed.
+             */
+            amount: string;
+            /** Parts */
+            parts: components["schemas"]["CashPart"][];
+            /**
+             * Share
+             * @description Decimal string rounded to six places. Part of the valued holdings, not of the account value. Null when their total is zero or negative. Negative for a short position or margin debt, so others can exceed 1.
+             */
+            share: string | null;
+        };
+        /**
+         * PortfolioPosition
+         * @description The same security in one or more accounts.
+         *
+         *     One security has several rows when a sum could misstate it: positions without a
+         *     price, in another currency or below zero stay apart from the others.
+         */
+        PortfolioPosition: {
+            /** Name */
+            name: string;
+            /**
+             * Parts
+             * @description At least one, for each account.
+             */
+            parts: components["schemas"]["PositionPart"][];
+            /** @description Null when unknown, and when the accounts have different prices. */
+            price: components["schemas"]["Price"] | null;
+            /**
+             * Quantity
+             * @description Exact decimal string. Negative when short.
+             */
+            quantity: string;
+            /**
+             * Security Id
+             * Format: uuid
+             */
+            security_id: string;
+            /**
+             * Share
+             * @description Decimal string rounded to six places. Part of the valued holdings, not of the account value. Null when their total is zero or negative. Negative for a short position or margin debt, so others can exceed 1.
+             */
+            share: string | null;
+            /**
+             * Status
+             * @description Only valued positions have a share. An unsupported one is priced in a currency other than the account's, and no exchange rate is assumed.
+             * @enum {string}
+             */
+            status: "valued" | "unpriced" | "unsupported";
+            /**
+             * Symbol
+             * @description Only a label. It can be reused.
+             */
+            symbol: string | null;
+            /** @description Null when there is no price, never zero. */
+            value: components["schemas"]["Price"] | null;
+        };
+        /** PositionPart */
+        PositionPart: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * As Of
+             * Format: date-time
+             * @description When this account's holdings were true.
+             */
+            as_of: string;
+            price: components["schemas"]["Price"] | null;
+            /** Quantity */
+            quantity: string;
+            value: components["schemas"]["Price"] | null;
+        };
         /**
          * PositiveAmounts
          * @description What a number without a minus sign means. Card files often use money_out.
@@ -7734,6 +7953,72 @@ export interface operations {
                 };
             };
             /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    restore_v1_accounts__account_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not editable, or request ID already used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -10232,6 +10517,33 @@ export interface operations {
             };
         };
     };
+    demo_portfolio_v1_demo_portfolio_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Portfolio"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     demo_recaps_v1_demo_recaps_get: {
         parameters: {
             query?: never;
@@ -11661,6 +11973,47 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    portfolio_v1_portfolio_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Portfolio"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unavailable */
             503: {

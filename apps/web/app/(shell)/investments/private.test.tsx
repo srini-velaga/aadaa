@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
+import type { InvestmentsSource } from "../../components/investments/source";
 import type { Session } from "../../session/session";
 import InvestmentsPage from "./page";
 import { holdingsNotice, privateSource } from "./private";
@@ -19,7 +20,15 @@ function source(answers: Record<string, unknown>) {
   const session = {
     call: (send: (...args: unknown[]) => unknown) => send({ GET }, options),
   } as unknown as Session;
-  return { GET, options, ...privateSource(session) };
+  return { GET, options, session, ...privateSource(session) };
+}
+
+/** The answer about the one account that the page opens on. */
+function opened(
+  found: Awaited<ReturnType<InvestmentsSource["loadInvestments"]>>,
+) {
+  if (!found?.start?.id) throw new Error("Expected an account");
+  return found.start.holdings;
 }
 
 const HOLDINGS = "/v1/accounts/{account_id}/holdings";
@@ -81,10 +90,7 @@ it("reads the holdings of the owner's active investment accounts", async () => {
   expect(await accounts?.[0].notice).toMatchObject({
     text: expect.stringContaining("on the way"),
   });
-  expect(await accounts?.[0].holdings).toEqual({
-    account_id: "b",
-    holdings: null,
-  });
+  expect(await opened(found)).toEqual({ account_id: "b", holdings: null });
   expect(GET.mock.calls).toEqual([
     ["/v1/accounts", options],
     ["/v1/connections", options],
@@ -120,7 +126,7 @@ it("keeps an account whose holdings could not be loaded", async () => {
   expect((await found?.notice)?.text).toMatch(/could not be checked/);
   expect(accounts).toMatchObject([{ id: "b" }]);
   expect(await accounts?.[0].notice).toBeNull();
-  expect(await accounts?.[0].holdings).toBeNull();
+  expect(await opened(found)).toBeNull();
   expect(await source({}).loadInvestments()).toBeNull();
 });
 
@@ -130,16 +136,47 @@ it("shows holdings before the banks have answered", async () => {
   s.GET.mockImplementation((path, options) =>
     path === "/v1/connections" ? new Promise(() => {}) : answer(path, options),
   );
-  const accounts = (await s.loadInvestments())?.accounts;
-  expect(await accounts?.[0].holdings).toEqual({ account_id: "b" });
+  expect(await opened(await s.loadInvestments())).toEqual({ account_id: "b" });
 });
 
-it("asks for no sample holdings where people sign in", () => {
+it("opens all accounts together, or the one that was asked for", async () => {
+  const other = { ...fund, id: "c", name: "Cedar" };
+  const answers = {
+    "/v1/accounts": [fund, other, { ...fund, id: "a", archived_at: "2026" }],
+    "/v1/connections": [],
+    "/v1/portfolio": { value: "33000.00" },
+    [HOLDINGS]: { account_id: "c" },
+  };
+  const all = source(answers);
+  const found = await all.loadInvestments();
+  expect(found?.accounts.map(({ id }) => id)).toEqual(["b", "c"]);
+  expect(found?.start?.id).toBeNull();
+  // The accounts are read once they are opened.
+  expect(all.GET.mock.calls.map(([path]) => path)).toEqual([
+    "/v1/accounts",
+    "/v1/connections",
+    "/v1/portfolio",
+  ]);
+  const { session, GET } = source(answers);
+  expect(
+    await opened(await privateSource(session, "c").loadInvestments()),
+  ).toEqual({ account_id: "c" });
+  expect(GET.mock.calls.map(([path]) => path)).not.toContain("/v1/portfolio");
+  // An archived account, or one of someone else, is not among them.
+  for (const asked of ["a", "x"])
+    expect(
+      (await privateSource(session, asked).loadInvestments())?.start?.id,
+    ).toBeNull();
+});
+
+it("asks for no sample holdings where people sign in", async () => {
   vi.stubEnv("SUPABASE_ISSUER", "https://synthetic.supabase.co/auth/v1");
   vi.stubEnv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_synthetic");
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  const html = renderToStaticMarkup(<InvestmentsPage />);
+  const html = renderToStaticMarkup(
+    await InvestmentsPage({ searchParams: Promise.resolve({}) }),
+  );
   expect(html).toContain("Checking your session…");
   expect(html).not.toMatch(/\$\d/);
   expect(fetch).not.toHaveBeenCalled();

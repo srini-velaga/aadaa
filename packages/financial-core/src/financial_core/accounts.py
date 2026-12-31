@@ -23,6 +23,16 @@ def _validate(amount: Decimal | None, currency: str) -> None:
             raise ValueError("Amounts must be finite")
 
 
+def add_exactly(a: Decimal, b: Decimal) -> Decimal:
+    """Add without rounding, whatever the precision of the current context."""
+    # Align the decimal points and reserve one digit for a carry.
+    with localcontext() as ctx:
+        scale = max(0, -int(a.as_tuple().exponent), -int(b.as_tuple().exponent))
+        ctx.prec = max(0, a.adjusted(), b.adjusted()) + scale + 2
+        ctx.traps[Inexact] = True
+        return a + b
+
+
 @dataclass(frozen=True)
 class Money:
     amount: Decimal
@@ -36,13 +46,7 @@ class Money:
     def __add__(self, other: Money) -> Money:
         if self.currency != other.currency:
             raise ValueError("Cannot combine different currencies")
-        # Align the decimal points and reserve one digit for a carry.
-        a, b = self.amount, other.amount
-        with localcontext() as ctx:
-            scale = max(0, -int(a.as_tuple().exponent), -int(b.as_tuple().exponent))
-            ctx.prec = max(0, a.adjusted(), b.adjusted()) + scale + 2
-            ctx.traps[Inexact] = True
-            return Money(a + b, self.currency)
+        return Money(add_exactly(self.amount, other.amount), self.currency)
 
     def __sub__(self, other: Money) -> Money:
         return self + Money(other.amount.copy_negate(), other.currency)

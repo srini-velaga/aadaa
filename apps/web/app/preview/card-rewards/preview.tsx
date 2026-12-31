@@ -7,17 +7,16 @@ import { GroupTile } from "../../components/accounts/accounts";
 import { Rewards } from "../../components/card-rewards/rewards";
 import { alert, example } from "./fixtures";
 
-function take() {
-  return readQuarter(new URLSearchParams(window.location.search));
-}
 function Example({ name }: { name: string }) {
   const [{ accounts, source }] = useState(() => example(name));
+  const search = useSearchParams();
+  const [quarter] = useState(() => readQuarter(search));
   if (name === "alert")
     return (
       <main className="wrap py-8">
         <a
           className="flex h-16 max-w-md items-center gap-3 rounded-xl bg-white px-3"
-          href={quarterLink(alert, false).slice("/accounts".length)}
+          href={quarterLink(alert, false).slice("/overview".length)}
         >
           <QuarterLabel alert={alert} />
         </a>
@@ -27,7 +26,7 @@ function Example({ name }: { name: string }) {
     <main className="wrap py-8">
       <h1 className="mb-4 text-2xl font-bold">Card rewards</h1>
       <div className="max-w-[35.5rem] wrap-anywhere">
-        <Rewards source={source} take={take}>
+        <Rewards source={source} quarter={quarter}>
           <GroupTile
             group={{
               id: "debts",
