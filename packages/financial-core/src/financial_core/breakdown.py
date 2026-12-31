@@ -292,7 +292,7 @@ def vendors(period: PeriodFlow, category: Category | UUID | None) -> list[Vendor
 
     Transactions of the period before are listed too, because they explain a fall.
     """
-    return _parties(
+    return parties(
         (row for row in period.spent if _category(row) == category),
         (row for row in period.spent_before if _category(row) == category),
         spent_in,
@@ -306,10 +306,10 @@ def income_sources(period: PeriodFlow, earlier: PeriodFlow) -> list[Vendor]:
     def received(rows: Iterable[Transaction]) -> Money:
         return _total(row.amount for row in rows)
 
-    return _parties(period.earned, earlier.earned, received, compared=True)
+    return parties(period.earned, earlier.earned, received, compared=True)
 
 
-def _parties(
+def parties(
     current: Iterable[Transaction],
     earlier: Iterable[Transaction],
     total: Callable[[Iterable[Transaction]], Money],

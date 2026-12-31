@@ -1064,8 +1064,9 @@ def test_browser_possible_copies(
             expect(headline).to_contain_text(amount)
             expect(headline.get_by_role("link", name=ask)).to_have_count(int(warned))
             page.goto(url + "/trends")
-            expect(headline).to_contain_text("accounts included")
-            expect(headline.get_by_role("link", name=ask)).to_have_count(int(warned))
+            trends = page.get_by_role("main")
+            expect(trends).to_contain_text("accounts included")
+            expect(trends.get_by_role("link", name=ask)).to_have_count(int(warned))
             page.goto(url + "/overview")
             expect(headline).to_contain_text(amount)
 

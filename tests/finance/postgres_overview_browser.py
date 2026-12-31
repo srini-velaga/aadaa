@@ -38,6 +38,7 @@ def test_cash_flow_breakdown(demo: Engine) -> None:  # noqa: F811
         browser = playwright.chromium.launch()
         page = browser.new_page()
         page.goto(url + "/trends")
+        page.get_by_role("button", name="History", exact=True).click()
         page.get_by_text("Period totals", exact=True).click()
         page.get_by_role("button", name="Expand cash flow").click()
         view = page.get_by_role("dialog", name="Cash flow")
@@ -87,8 +88,13 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             page.goto(url + "/overview")
             page.get_by_role("link", name="Trends").click()
             main = page.get_by_role("main")
-            result = main.get_by_role("region", name="Result")
+            result = main.get_by_role("region", name="Amount spent")
             expect(result).to_contain_text("$3,283.13")
+            merchants = main.get_by_role("region", name="Merchants")
+            repair = merchants.get_by_role("button", name=re.compile("oak auto", re.I))
+            repair.click()
+            paid = merchants.get_by_role("listitem").filter(has_text="Dec 5")
+            expect(paid.last).to_contain_text("$965.40")
             # The history and December cover the same accounts, so it is said once.
             covered = main.get_by_text("5 of 5 accounts included").filter(visible=True)
             expect(main.get_by_text("Loading account coverage…")).to_have_count(0)
@@ -96,16 +102,17 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             main.get_by_role("button", name="Cash flow", exact=True).click()
             expect(covered).to_have_count(1)
             main.get_by_role("button", name="Spending", exact=True).click()
+            main.get_by_role("button", name="History", exact=True).click()
             for interval, latest, earlier in (
                 ("Month", "December 2025", "November 2025"),
                 ("Quarter", "Q4 2025", "Q3 2025"),
                 ("Year", "2025", "2024"),
             ):
                 main.get_by_role("button", name=interval, exact=True).click()
-                expect(result.locator("strong[aria-live]")).to_have_text(
+                expect(result.get_by_role("heading")).to_have_text(
                     re.compile("^" + latest)
                 )
-                main.get_by_role("button", name="Earlier").click()
+                main.get_by_role("button", name="Earlier", exact=True).click()
                 expect(result).to_contain_text(earlier)
                 row = (
                     main.get_by_role("list", name="Spending by category")
@@ -346,6 +353,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             expect(headline).to_contain_text(f"since {since}")
             expect(headline).to_contain_text("As of Jan 1, 2026")
         page.goto(url + "/trends")
+        main.get_by_role("button", name="History", exact=True).click()
         main.get_by_text("Period totals", exact=True).click()
         expect(flow).to_contain_text("$41,400.00")
         costs.locator("summary").last.press("Enter")

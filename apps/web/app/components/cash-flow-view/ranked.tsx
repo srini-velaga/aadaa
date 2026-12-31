@@ -28,7 +28,7 @@ export function RankedSpending({
   return (
     <ol
       aria-label="Spending by category"
-      className="grid grid-cols-[1fr_auto_auto] tabular-nums"
+      className="-mx-2.5 grid grid-cols-[1fr_auto] tabular-nums"
     >
       {rows.map(({ category, amount }, index) => {
         const line = categoryLine(category, amount, categories);
@@ -41,14 +41,16 @@ export function RankedSpending({
               data-line={line.key}
               aria-expanded={line.key === selected}
               onClick={() => pick(line)}
-              className="col-span-full grid min-h-16 grid-cols-subgrid items-center gap-x-2 gap-y-1 rounded-xl py-2 text-left hover:bg-page aria-expanded:bg-page sm:gap-x-5 sm:px-3"
+              className="col-span-full grid min-h-16 grid-cols-subgrid items-center gap-x-3 gap-y-1.5 rounded-xl px-2.5 py-2 text-left hover:bg-page aria-expanded:bg-page"
             >
               <span className="font-semibold">
                 {line.name}
                 {direction === "out" && " refunds"}
-              </span>
-              <span className="text-right text-sm text-muted">
-                {shares?.[index]?.replace(".0%", "%")}
+                {shares?.[index] && (
+                  <span className="ml-1.5 text-sm font-normal text-muted">
+                    {shares[index].replace(".0%", "%")}
+                  </span>
+                )}
               </span>
               <span className="flex items-center justify-end gap-1 text-right font-bold">
                 {money(amount)}
@@ -56,7 +58,7 @@ export function RankedSpending({
               </span>
               <span
                 aria-hidden
-                className="col-span-full h-2 rounded-full bg-page"
+                className="col-span-full h-1.5 rounded-full bg-page in-aria-expanded:bg-white"
               >
                 {width > 0 && (
                   <span
