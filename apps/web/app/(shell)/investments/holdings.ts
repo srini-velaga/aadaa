@@ -10,3 +10,9 @@ export function readHoldings(session: Session, id: string) {
     }),
   );
 }
+
+export function readPortfolio(session: Session) {
+  return readPrivate(session, (api, options) =>
+    api.GET("/v1/portfolio", options),
+  );
+}

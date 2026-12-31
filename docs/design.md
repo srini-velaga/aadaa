@@ -13,7 +13,7 @@ Keep it calm, honest and plain. Put few words and few choices on a page: show wh
 | `/transactions/import` | [Upload a file](#importing-a-file) | Not found |
 | `/overview#accounts` | Every account, bank and card reward, in [a sheet over Overview](#the-accounts-sheet). `/accounts` leads here | Made-up accounts, with nothing to add or connect |
 | `/overview#add-account` | [How to add an account](#banks-and-accounts-kept-by-hand), in the same sheet | The same made-up accounts |
-| `/investments` | What is held, and what has no price? | The same |
+| `/investments` | What is held in all accounts, and what has no price? | The same |
 | `/settings` | Appearance and the privacy policy, and with a sign-in also categories and rules, how to sign in, download or delete | Appearance and the privacy policy |
 
 The [homepage](#homepage), [sign-in](#sign-in) and the [privacy policy](#privacy-policy) stand outside the menu. Each question has one page, and other pages link to it.
@@ -24,7 +24,7 @@ The owner approved this look on December 25, 2026 ([RKI-117](https://linear.app/
 
 ### Tiles
 
-Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. Investments has one of each per account. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
+Pages are made of large tiles with a 28px radius, 20px padding on phones and 28 to 32px on desktop, on a pale gray-green page. Tiles have no border or shadow. Set them side by side on desktop when they answer related questions, and one below the other on phones. Each page has one colored scene at the top, and at most one ink tile. The other tiles are white. Give each tile one main figure in bold (700 to 800), with the cents at half its size.
 
 A page without figures has no scene. [Settings](<../apps/web/app/(shell)/settings/section.tsx>) is two white tiles, at most 736px wide, whose lines open in place, one at a time: Appearance and Categories & rules, then Sign-in methods and Privacy & data. Each line has a decorative icon on a mint square (`ICON_CLASS`), a heading and a few words. Appearance starts open. A link to a section, such as `/settings#categories`, opens it. A message about something the person asked for opens its section beside the open one, so that nothing is missed and nobody is interrupted. Nothing on the page is for operators. Panels inside a tile are filled with `page` and have no border.
 
@@ -130,7 +130,7 @@ Net worth is the only headline. How much of the page it takes follows from what 
 - Name what a part of the money is: “Known balance” for one account and “Known net worth” for more. “1 of 2 accounts included” and “Rewards card unavailable” stay visible, and everything else about it is folded behind that line. Zero is a balance like any other.
 - A date that all balances share is said once, under the amount. A row says “As of Dec 20” only when its balance is older. Don't call a balance “stale”. A bank that has to be signed in to again is a [decision](#alerts), with the button that solves it.
 - The accounts come directly below, in the order cash, investments, other assets and debts, with their amounts in one line. Up to six are one list. More are in groups, with a subtotal only for groups of two or more. A debt says “Owed” or “Credit in your favor” beside its type. The rows add up to the total above them, and archived accounts are not among them.
-- A row leads to what happened in it: the account's transactions, or its own part of Investments. Something else, such as a car, opens the sheet. Going back returns to the same row.
+- A row leads to what happened in it: the account's transactions, or its own view on Investments. With two or more of those, “All investments” below the rows opens them together. Something else, such as a car, opens the sheet. Going back returns to the same row.
 - Beside the accounts on desktop, and below them on phones, are the month so far with a link to Cash flow, and the latest three transactions. Both use the rules of Trends and Transactions. They name the accounts they come from when some are missing (“Everyday checking only”). Each tile loads, fails and tries again by itself.
 - What is below the summary waits for its first answer, also when that is a failure, because its height is not known before. Then nothing moves.
 
@@ -149,16 +149,27 @@ Adding and managing accounts opens [a sheet](../apps/web/app/components/sheet.ts
 
 ### Fields
 
-What makes up a total is drawn as fields side by side under one crest: the positions of an account on Investments. A field's width is its share of the holdings that have a price, which can be less than the reported account value in the headline.
+What makes up a total is drawn as fields side by side under one crest: the positions on Investments, of one account or of all. A field's width is its share of the holdings that have a price, which can be less than the reported account value in the headline.
 
 - The headline is the total. On hover, touch or arrow keys it changes to one field with its amount and share, and the other fields turn a little darker. The arrow keys start at the total, and Escape goes back to it.
 - Write the name and the share in the field, and leave them out where they don't fit. The list below names every part with its amount, so no color stands alone. Each row of the list has the color of its field.
 - Color the largest positions in the order of the table above. Everything after the fourth shares one gray field, such as “2 more”. Cash is always ivory and always last.
 - Don't draw a part at or below zero. Say that it is missing, because the other shares are larger for it. Without a total above zero there are no fields.
 - What is owed is a bar on ink below the fields, on the same scale. Where it is more than the total, the bar is cut off and the page says so.
-- Say what the figures cover in one line beside the page's title, and below the scene on phones and where buttons are beside the title. With several investment accounts, each has its own scene, with that line below it.
 
 Build them from [FieldScene](../apps/web/app/components/fields/field-scene.tsx).
+
+### Investments
+
+With several active accounts the page opens on “All investments”. A link can open one account at once, with `?account_id=` in the demo and through the memory of the tab when signed in. The picker beside the title switches between them, and so does one card per account with its reported balance. Going back in the browser returns to the view before. A single account has its name there instead of a picker.
+
+- The headline is what was reported, as “Portfolio value” or “Brokerage value”, with who reported it and the day. Never add holdings to it. Say directly below it which account the total leaves out, how many holdings have no price and what the chart covers.
+- The sun and both birds stay in the sky of every view. Leave out the fields and the ground when only one part has a price or there is no list of holdings, and say “100% in US stocks” instead.
+- The band below the fields says “Allocation”, or “Shares of priced holdings” with their sum when that is less than the reported value. “Why do the amounts differ?” opens the reasons, and says that the gap is not an estimate. It is there too when the differences of two accounts cancel out.
+- One list has every holding once, largest first, then cash, then what has no price. A row is its field's color, name, units, share and value. On phones the units are below the name and the share is below the value. It opens the price per unit, and with several accounts what each of them has, with its own day. Amounts of several accounts are sums of the cents that each one shows. One row is open at a time.
+- Accounts stay in reach when the list of all of them could not be loaded.
+
+Which holdings are added up is in [ADR 0061](adr/0061-all-investments.md).
 
 ### Forecast and recurring payments
 

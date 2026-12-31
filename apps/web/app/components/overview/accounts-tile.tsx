@@ -156,6 +156,9 @@ function sumLabel({ id, sum }: AccountGroup<Account>) {
   return `${money(sum.replace(/^-/, ""))} ${owed ? "owed" : "in your favor"}`;
 }
 
+const wayClass =
+  "inline-flex min-h-11 items-center gap-1 rounded-lg text-sm font-semibold text-action underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
 /** The accounts of the summary above, each a way to what happened in it. */
 export function AccountsTile({
   accounts,
@@ -246,10 +249,19 @@ export function AccountsTile({
           These balances and the total above were read at different times.
         </p>
       )}
-      <AccountsLink className="mt-1 -mb-2 inline-flex min-h-11 items-center gap-1 self-start rounded-lg text-sm font-semibold text-action underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-        {signedIn ? "Manage banks & accounts" : "Account details"}
-        <ChevronRight size={16} aria-hidden />
-      </AccountsLink>
+      <div className="mt-1 -mb-2 flex flex-wrap gap-x-6">
+        <AccountsLink className={wayClass}>
+          {signedIn ? "Manage banks & accounts" : "Account details"}
+          <ChevronRight size={16} aria-hidden />
+        </AccountsLink>
+        {/* With one, its row already leads to everything. */}
+        {current.filter(({ kind }) => kind === "investment").length > 1 && (
+          <Link prefetch={false} href="/investments" className={wayClass}>
+            All investments
+            <ChevronRight size={16} aria-hidden />
+          </Link>
+        )}
+      </div>
     </Tile>
   );
 }

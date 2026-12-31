@@ -24,5 +24,5 @@ function handover() {
 
 /** One recurring payment, for its own page. */
 export const payment = handover();
-/** One account, for Investments. */
+/** The account that Investments opens. */
 export const investment = handover();

@@ -473,7 +473,7 @@ def test_browser_accounts_sheet(
         expect(checking).to_be_focused()
         rows.filter(has_text="Brokerage").click()
         page.wait_for_url(url + "/investments")
-        expect(main.get_by_role("region", name="Brokerage")).to_be_focused()
+        expect(main.get_by_role("region", name="Brokerage")).to_be_visible()
         page.go_back()
         expect(rows.filter(has_text="Brokerage")).to_be_focused()
 

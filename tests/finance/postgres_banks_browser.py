@@ -919,7 +919,7 @@ def test_browser_share_investments(
         held: list[Route] = []
         page.route(LIST, held.append, times=1)
         page.goto(url + "/investments")
-        expect(holdings).to_contain_text("Holdings are unknown")
+        expect(holdings).to_contain_text("without a list of holdings")
         expect(holdings).not_to_contain_text("shares only")
         held[0].continue_()
         expect(holdings).to_contain_text("shares only the account’s value")
@@ -997,7 +997,7 @@ def test_browser_share_investments(
         # The Investments page says that they are on the way, then shows them.
         page.goto(url + "/investments")
         expect(holdings).to_contain_text("are on the way")
-        expect(holdings).to_contain_text("Holdings are unknown")
+        expect(holdings).to_contain_text("without a list of holdings")
         shot(page, f"holdings-waiting-{width}")
         update()
         page.reload()

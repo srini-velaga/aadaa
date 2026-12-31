@@ -164,18 +164,16 @@ def test_browser_private_reports(
         assert page.url == url + "/transactions"
 
         page.get_by_role("link", name="Overview", exact=True).click()
-        main.get_by_role("link", name=re.compile("^Maple")).click()
-        maple = main.get_by_role("region", name="Maple", exact=True)
-        willow = main.get_by_role("region", name="Willow", exact=True)
-        expect(maple).to_contain_text("$500.00")
-        expect(maple).to_contain_text("$300.00 of the $500.00 that was reported")
-        expect(maple).to_contain_text("Cash was not reported.")
-        note = maple.get_by_role("row").filter(has_text="Private note")
-        expect(note.get_by_role("cell", name="Unavailable")).to_have_count(3)
-        expect(willow).to_contain_text("Unavailable")
-        expect(willow).to_contain_text("Holdings are unknown")
-        expect(willow).not_to_contain_text("$")
-        expect(main.get_by_role("region", name="Closed")).to_have_count(0)
+        main.get_by_role("link", name="All investments").click()
+        together = main.get_by_role("region", name="All investments", exact=True)
+        expect(together).to_contain_text("$500.00")
+        expect(together).to_contain_text("1 of 2 accounts · Reported balances")
+        expect(together).to_contain_text("Willow has no reported value")
+        expect(together).to_contain_text("Maple did not report its cash.")
+        note = together.get_by_role("listitem").filter(has_text="Private note")
+        expect(note).to_contain_text("Unpriced")
+        expect(note).not_to_contain_text("%")
+        expect(main).not_to_contain_text("Closed")
         assert fits(page)
         assert page.url == url + "/investments"
 
@@ -184,7 +182,12 @@ def test_browser_private_reports(
             (
                 re.compile("^Maple"),
                 "$500.00",
-                "accounts connections holdings holdings".split(),
+                "accounts connections holdings".split(),
+            ),
+            (
+                "All investments",
+                "$500.00",
+                "accounts connections portfolio".split(),
             ),
             (
                 "Overview",
@@ -217,8 +220,8 @@ def test_browser_private_reports(
                 asked.remove("overview")
             assert sorted(asked) == expected
         page.get_by_role("link", name="Overview", exact=True).click()
-        main.get_by_role("link", name=re.compile("^Maple")).click()
-        expect(maple).to_contain_text("$500.00")
+        main.get_by_role("link", name="All investments").click()
+        expect(together).to_contain_text("$500.00")
 
         # Signing out in one tab clears both pages, also one that is still loading.
         tabs: list[Page] = []
@@ -233,7 +236,7 @@ def test_browser_private_reports(
         expect(ready.locator(".scene")).to_contain_text("$1,500.00")
         assert_stable_layout(ready)
         expect(waiting.get_by_text("Loading net worth…")).to_be_visible()
-        expect(maple).to_contain_text("$500.00")
+        expect(together).to_contain_text("$500.00")
         sign_out(leaving)
         for tab in (page, ready, waiting):
             expect(tab.get_by_label("Email address")).to_be_visible()
