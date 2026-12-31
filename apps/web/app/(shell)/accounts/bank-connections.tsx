@@ -6,20 +6,20 @@ import {
   useEffectEvent,
   useRef,
   useState,
+  type Dispatch,
   type ReactNode,
+  type RefObject,
+  type SetStateAction,
 } from "react";
 import { flushSync } from "react-dom";
-import { Plus } from "lucide-react";
 import { Loading, Retry } from "../../components/report";
 import type {
   ManualAccountCallbacks,
   ManualAccountRecord,
 } from "../../components/manual-accounts/manual-accounts.types";
-import {
-  PRIMARY_BUTTON_CLASS,
-  TILE_CLASS,
-} from "../../components/transactions/transactions.styles";
-import { AddByHand, AddChoice, BackToWays, type Way } from "./add-account";
+import type { Way } from "../../components/accounts/sheet-state";
+import { TILE_CLASS } from "../../components/transactions/transactions.styles";
+import { AddByHand, AddChoice, BackToWays } from "./add-account";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, canShare, type BankView } from "./bank-status";
 import { type Bank, type Copy, isOver, settledBy } from "./bank-state";
@@ -33,9 +33,6 @@ import { OfferInvestments, ShareInvestments } from "./share-investments";
 
 const SOONEST_MS = 4_000;
 const LATEST_MS = 60_000;
-
-/** For one, two, and more banks. */
-const columns = ["", "lg:grid-cols-2", "md:grid-cols-2 xl:grid-cols-3"];
 
 const NO_CHANGE =
   "That answer can’t change any more. Your accounts below show how things are.";
@@ -90,7 +87,11 @@ function contents(banks: readonly Bank[] | null | undefined) {
  * The connections, kept current while the background worker still has something to do.
  * Undefined while they load, and null if they could not be loaded.
  */
-export function useBanks(source: BankSource, onNewContents: () => void) {
+export function useBanks(
+  source: BankSource,
+  /** With whether something is new since these were first read. */
+  onNewContents: (since: boolean) => void,
+) {
   const [banks, setBanks] = useState<BankView[] | null>();
   /** Null until they are known. The API refuses a bank too many by itself. */
   const [links, setLinks] = useState<Links | null>(null);
@@ -115,7 +116,7 @@ export function useBanks(source: BankSource, onNewContents: () => void) {
       const changed = before
         ? contents(before) !== contents(next)
         : next?.some((bank) => !isOver(bank) && bank.accounts.length);
-      if (next && changed) onNewContents();
+      if (next && changed) onNewContents(before !== undefined);
     },
     [onNewContents],
   );
@@ -232,7 +233,12 @@ export function shownBanks(
 }
 
 export function BankConnections({
-  takeBank,
+  way,
+  setWay,
+  onLeave,
+  titleRef,
+  target,
+  onConnecting,
   source,
   accounts,
   renderAccount,
@@ -240,8 +246,17 @@ export function BankConnections({
   onSaved,
   state: { banks, links, failed, read, current, watch, retry, put },
 }: {
+  /** The way to add an account that is open, or the question which one. */
+  way: Way | "ask" | null;
+  setWay: Dispatch<SetStateAction<Way | "ask" | null>>;
+  /** Someone does not want to add an account after all. */
+  onLeave: () => void;
+  /** The title above all of this, which gets the focus when a way closes. */
+  titleRef: RefObject<HTMLElement | null>;
+  /** A bank that an alert led to. Another object asks for it again. */
+  target?: { bank?: string };
+  onConnecting: (on: boolean) => void;
   source: BankSource;
-  takeBank?: () => string | undefined;
   /** Undefined until they have loaded. */
   accounts: readonly ManualAccountRecord[] | undefined;
   renderAccount: (account: ManualAccountRecord) => ReactNode;
@@ -251,9 +266,9 @@ export function BankConnections({
   state: ReturnType<typeof useBanks>;
 }) {
   const [task, setTask] = useState<Task | null>(null);
-  /** The way to add an account that is open, or the question which one. */
-  const [way, setWay] = useState<Way | "ask" | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Whether a sign-in at Plaid waits for an answer. */
+  const [questioned, setQuestioned] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
   const [asked, setAsked] = useState<readonly Asked[]>([]);
   const questionRefs = useRef(new Map<string, HTMLElement>());
@@ -270,13 +285,17 @@ export function BankConnections({
     setKnown((ids) => ids ?? (banks ?? []).map(({ id }) => id));
   const settleNew = (id: string) => setKnown((ids) => ids && [...ids, id]);
   const headings = useRef(new Map<string, HTMLHeadingElement>());
+  const reached = useRef<typeof target>(undefined);
   useEffect(() => {
-    if (!banks) return;
-    const id = takeBank?.();
-    if (id) headings.current.get(id)?.focus();
-  }, [banks, takeBank]);
-  const addRef = useRef<HTMLButtonElement>(null);
-  const askRef = useRef<HTMLHeadingElement>(null);
+    if (!banks || !target?.bank || reached.current === target) return;
+    reached.current = target;
+    headings.current.get(target.bank)?.focus();
+  }, [banks, target]);
+  const connecting = (busy || questioned) && way === "bank";
+  useEffect(() => {
+    onConnecting(connecting);
+    return () => onConnecting(false);
+  }, [connecting, onConnecting]);
   const doneRef = useRef<HTMLParagraphElement>(null);
   const stopRef = useRef<AbortController | null>(null);
   useEffect(() => () => stopRef.current?.abort(), []);
@@ -311,22 +330,20 @@ export function BankConnections({
     setDone(null);
   }
 
-  /** Opens a way to add an account, or the question, or neither. */
-  function show(next: Way | "ask" | null) {
+  /** Opens a way to add an account, or the question. */
+  function show(next: Way | "ask") {
     flushSync(() => {
       if (next === "bank") begin(null);
-      // Asked for, so the question stays if a bank turns up after all.
-      setWay(next === null && first ? "ask" : next);
+      setWay(next);
     });
     // A way that opens takes the focus itself.
-    if (next === "ask") askRef.current?.focus();
-    if (next === null) (addRef.current ?? askRef.current)?.focus();
+    if (next === "ask") titleRef.current?.focus();
   }
 
   /** Leaves the connecting of a bank. It may have been connected after all. */
-  function leaveConnect(next: "ask" | null) {
+  function leaveConnect(next: () => void) {
     flushSync(() => begin(null));
-    show(next);
+    next();
     read().catch(ignoreEnded);
   }
 
@@ -645,11 +662,6 @@ export function BankConnections({
   }
 
   const none = accounts && !accounts.some(({ archivedAt }) => !archivedAt);
-  // With nothing on the page yet, the question is what it shows.
-  const first = none && visible?.length === 0;
-  const asking = way === "ask" || (way === null && first);
-  // While the banks load at first, the page may still turn out to be empty.
-  const canAdd = accounts && !(none && banks === undefined && !failed);
   const fromBanks = (accounts ?? []).filter(
     ({ readOnly, archivedAt }) => readOnly && !archivedAt,
   );
@@ -673,7 +685,7 @@ export function BankConnections({
           .filter(({ bank, holding }) => canShare(bank, holding.length > 0));
 
   const count = links ? (
-    <p className="mt-1 px-2 text-sm leading-6 text-muted sm:px-0">
+    <p className="px-1 text-sm leading-6 text-muted">
       {linksUsed(links)}
       {noneLeft(links)
         ? ". You can still add accounts by hand or from a file."
@@ -683,23 +695,8 @@ export function BankConnections({
 
   return (
     <>
-      {canAdd && way === null && !first ? (
-        // Beside the page's title, and below the scene on phones.
-        <div className="flex *:grow sm:absolute sm:right-0 sm:bottom-full sm:pb-5 sm:*:grow-0">
-          <button
-            ref={addRef}
-            type="button"
-            onClick={() => show("ask")}
-            className={PRIMARY_BUTTON_CLASS}
-          >
-            <Plus size={16} aria-hidden />
-            Add account
-          </button>
-        </div>
-      ) : null}
-      {asking ? (
+      {way === "ask" ? (
         <AddChoice
-          headingRef={askRef}
           notBank={
             !banks
               ? banks === null
@@ -711,10 +708,11 @@ export function BankConnections({
                   ? NONE_LEFT
                   : null
           }
-          onFocus={() => setWay((open) => open ?? "ask")}
           onPick={show}
-          onCancel={first ? undefined : () => show(null)}
         />
+      ) : null}
+      {way === "ask" && banks === null ? (
+        <Retry name="Your banks" retry={retry} />
       ) : null}
       {accounts ? (
         <AddByHand
@@ -731,15 +729,21 @@ export function BankConnections({
             onSaved(message);
           }}
           onBack={() => show("ask")}
-          onClose={() => show(null)}
+          onClose={onLeave}
         />
       ) : null}
       {way === "bank" && banks ? (
         <ConnectBank
           source={source}
           banks={banks}
-          back={<BackToWays locked={busy} onBack={() => leaveConnect("ask")} />}
+          back={
+            <BackToWays
+              locked={busy}
+              onBack={() => leaveConnect(() => show("ask"))}
+            />
+          }
           onBusy={setBusy}
+          onQuestion={setQuestioned}
           onDuplicate={read}
           onUnsure={() => {
             expectBank();
@@ -758,20 +762,17 @@ export function BankConnections({
           onRepair={(id) => {
             repair(id).catch(ignoreEnded);
           }}
-          onClose={() => leaveConnect(null)}
+          onClose={() => leaveConnect(onLeave)}
         />
       ) : null}
       {/* Banks that are over have no tile, but their links stay used. */}
-      {noBanks && links?.used ? count : null}
+      {noBanks && links?.used && way === null ? count : null}
       <section
-        hidden={noBanks}
+        hidden={noBanks || way !== null}
         aria-labelledby="banks-heading"
         className="min-w-0"
       >
-        <h2
-          id="banks-heading"
-          className="mt-2 px-2 text-2xl font-extrabold tracking-tight sm:mt-4 sm:px-0"
-        >
+        <h2 id="banks-heading" className="sr-only">
           Your banks
         </h2>
         {noBanks ? null : count}
@@ -862,15 +863,13 @@ export function BankConnections({
           </div>
         ) : null}
 
-        <div className="mt-5">
+        <div className="mt-3">
           {banks === undefined ? (
             <Loading name="Banks" />
           ) : !visible ? (
             <Retry name="Your banks" retry={retry} />
           ) : visible.length ? (
-            <div
-              className={`grid grid-cols-1 gap-4 has-[article_article_[aria-expanded=true]]:items-start ${columns[Math.min(visible.length, 3) - 1]} ${task && "id" in task && task.kind !== "answer" ? "items-start" : ""}`}
-            >
+            <div className="grid grid-cols-1 gap-4">
               {visible.map((bank) => {
                 const mine = accountsOf(bank, accounts);
                 const at = task && "id" in task && task.id === bank.id;

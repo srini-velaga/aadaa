@@ -71,7 +71,7 @@ describe("app shell", () => {
     expect(current).toMatchObject([{ href: "/transactions", current: "true" }]);
   });
 
-  it.each(["/accounts", "/investments", "/settings"])(
+  it.each(["/investments", "/settings"])(
     "marks nothing on %s, which left the menu",
     (pathname) => {
       expect(links(renderShell(pathname)).filter((l) => l.current)).toEqual([]);

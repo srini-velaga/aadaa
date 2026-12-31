@@ -78,13 +78,16 @@ const balances: components["schemas"]["Overview"] = {
     },
   ],
 };
-it("dates a partial subtotal even when the trend has a gap", () => {
+it("names a partial total, its date and what is missing", () => {
   const html = render(<Balances report={balances} accounts={accounts} />);
   const [headline, details] = html.split("</details>")[0].split("<details");
   expect(headline).toMatch(
-    /Net worth.*\$1,300<span[^>]*>\.00<\/span>.*<strong>\+\$300\.00 \(\+30\.00%\)<\/strong> since Nov 30, 2025.*As of .*Dec 31, 2025.*Stale/,
+    /Known balance.*\$1,300<span[^>]*>\.00<\/span>.*As of .*Dec 31, 2025.*1 of 2 accounts included.*Oldest balance from Dec 29/,
   );
-  expect(details).toContain("Partial: 1 of 2 accounts included</summary>");
+  // One month says nothing about a year.
+  expect(headline).not.toMatch(/Net worth|since Nov 30|Stale/);
+  expect(details).toContain("Synthetic savings unavailable</summary>");
+  expect(details).toContain("This is only what is known.");
   expect(details).toContain("Oldest included balance Dec 29, 2025");
   expect(details).toContain("1:25 PM UTC");
   expect(details).toContain("One balance is missing.");
@@ -102,11 +105,10 @@ it.each([balances.day, "2025-12-29"])(
       coverage: { ...common.coverage, included: 2, unavailable: [] },
     };
     const html = render(<Balances report={report} accounts={accounts} />);
-    expect(html).toMatch(
-      /<summary[^>]*>2 of 2 accounts included<\/summary>.*1:25 PM UTC/,
-    );
-    expect(html).not.toContain("Partial");
-    expect(html.split("<details")[0].includes("Stale")).toBe(
+    expect(html).toMatch(/Net worth.*2 accounts.*About this total<\/summary>/);
+    expect(html).toContain("1:25 PM UTC");
+    expect(html).not.toMatch(/Partial|Known/);
+    expect(html.split("<details")[0].includes("Oldest balance")).toBe(
       oldest_balance < balances.day,
     );
   },
@@ -123,10 +125,14 @@ it("never calls totals complete while transactions could not be saved", () => {
       },
     ],
   };
-  for (const html of [
+  expect(
     render(
       <Balances report={{ ...balances, ...complete }} accounts={accounts} />,
     ),
+  ).toMatch(
+    /2 accounts.*Some transactions missing.*<summary.*2 bank transactions could not be saved\..*Accounts: Synthetic savings/,
+  );
+  for (const html of [
     render(<CashFlow report={{ ...flow, ...complete }} accounts={accounts} />),
     render(<Spending report={{ ...flow, ...complete }} accounts={accounts} />),
   ])
@@ -148,7 +154,7 @@ it("explains unsupported currencies inside coverage", () => {
     ],
   };
   expect(render(<Balances report={report} accounts={accounts} />)).toMatch(
-    /Partial: 1 of 2 accounts included.*Currency not supported.*Accounts: Synthetic savings.*<\/details>/,
+    /1 of 2 accounts included.*Synthetic savings is not in USD<\/summary>.*Currency not supported.*Accounts: Synthetic savings.*<\/details>/,
   );
 });
 
@@ -159,8 +165,20 @@ it.each([
   ["-0.00", "-0.00", "$0.00 (0.00%)"],
 ])("shows the direction of %s exactly", (amount, percent, expected) => {
   const change = { ...balances.change, amount, percent };
+  const history = ["10", "11", "12"].map((month) => ({
+    ...point,
+    period: "2025-" + month,
+    day: `2025-${month}-28`,
+    amount: "5",
+    partial: false,
+  }));
   expect(
-    render(<Balances report={{ ...balances, change }} accounts={accounts} />),
+    render(
+      <Balances
+        report={{ ...balances, change, history }}
+        accounts={accounts}
+      />,
+    ),
   ).toContain(expected);
 });
 
@@ -185,28 +203,20 @@ it("keeps missing balances and change unavailable", () => {
     />,
   );
   expect(html).toMatch(
-    /Unavailable.*<strong>Change unavailable<\/strong> since Nov 30, 2025.*Partial: 0 of 1 accounts included/,
+    /Unavailable.*0 of 1 accounts included.*No USD balance is known yet/,
   );
   expect(html).toContain("One balance is missing.");
-  expect(html).not.toContain("Stale");
+  expect(html).not.toMatch(/Oldest|since/);
   expect(html).not.toMatch(/\$\d/);
 });
 
-it("does not age the sample against the read time or invent a percentage", () => {
-  const html = render(
-    <Balances
-      accounts={accounts}
-      report={{
-        ...balances,
-        oldest_balance: balances.day,
-        change: { ...balances.change, percent: null },
-      }}
-    />,
-  );
-  expect(html).not.toContain("Stale");
-  expect(html).not.toContain("null%");
-  expect(html).toContain("$300.00");
+it("does not age the sample against the read time", () => {
+  const report = { ...balances, oldest_balance: balances.day };
+  const html = render(<Balances accounts={accounts} report={report} />);
+  expect(html).not.toMatch(/Oldest balance|Updated today|null%/);
+  expect(html).toMatch(/As of .*Dec 31, 2025/);
 });
+
 const row = {
   id: "1",
   account_id: "a",
@@ -290,6 +300,8 @@ it.each([
                 ? { expected: null }
                 : {
                     ...(request.url.endsWith("/overview") ? balances : flow),
+                    months: [],
+                    items: [],
                     coverage,
                   },
       ),
@@ -301,11 +313,10 @@ it.each([
     );
     await stream.allReady;
     const html = await new Response(stream).text();
-    if (!archived) expect(html.match(/No accounts yet/g)).toHaveLength(1);
     expect(html.includes("A bank needs a new sign-in")).toBe(bank);
     expect(html).not.toContain("Looking ahead");
     expect(html.includes('aria-label="Alerts"')).toBe(bank);
-    expect(html.includes('href="/accounts"')).toBe(bank || archived);
+    expect(html.includes('href="/overview#accounts"')).toBe(bank);
     expect(html).not.toMatch(
       /Unavailable|<table|One balance|Check this pair|posted yet|\$\d/,
     );
@@ -357,6 +368,7 @@ it("asks about a possible copy outside the count", () => {
       key="2"
       report={{ ...balances, warnings, coverage: none }}
       accounts={null}
+      archived={null}
       signedIn
     />,
     <Spending
@@ -368,12 +380,10 @@ it("asks about a possible copy outside the count", () => {
     const html = render(page);
     expect(html.split(message)).toHaveLength(2);
     expect(html.split("<details")[0]).toMatch(
-      /1 account is left out.*href="\/accounts"[^>]*>Answer the question/,
+      /1 account is left out.*href="\/overview#accounts"[^>]*>Answer the question/,
     );
     if (html.includes("<details"))
-      expect(html).toMatch(
-        /Partial: 2 of 2 accounts included, possible copies left out/,
-      );
+      expect(html).toMatch(/possible copies left out/i);
   }
 });
 
@@ -618,70 +628,68 @@ it("says what is missing where nothing is known yet", () => {
     />,
   );
   expect(netWorth).toContain(">Unavailable</span>");
-  expect(netWorth).toContain("No net worth is known for this period yet.");
+  expect(netWorth).toContain("No USD balance is known yet.");
   expect(netWorth).not.toMatch(/<table|role="slider"|The hills start/);
 });
 
 it("does not call net worth unknown because its trend has only gaps", () => {
   const html = render(<Balances report={balances} accounts={accounts} />);
   expect(html).toContain("$1,300<");
-  expect(html).not.toContain("No net worth is known");
+  expect(html).not.toContain("No USD balance is known");
 });
 
-it("keeps the past of a signed-in owner whose accounts are all archived", () => {
-  const html = render(
+const nobody = {
+  ...balances,
+  net_worth: null,
+  coverage: { included: 0, total: 0, unavailable: [], unsupported: [] },
+};
+const without = (archived?: boolean | null, signedIn = true) =>
+  render(
     <Balances
       report={{
-        ...balances,
-        net_worth: null,
-        coverage: { included: 0, total: 0, unavailable: [], unsupported: [] },
-        history: [
-          {
-            ...point,
-            period: "2025-11",
-            day: "2025-11-30",
-            amount: "900",
-            partial: false,
-          },
-          {
-            ...point,
-            period: "2025-12",
-            day: "2025-12-31",
-            amount: null,
-            partial: true,
-          },
-        ],
+        ...nobody,
+        history: [{ ...balances.history[0], amount: "900" }],
       }}
       accounts={accounts}
-      signedIn
+      archived={archived}
+      signedIn={signedIn}
     />,
   );
+
+it("offers to add or restore when every account is archived, without its past", () => {
+  const html = without(true);
   expect(html).toContain("No active accounts");
-  expect(html).not.toContain("Start with an account");
-  expect(html).toContain("View data");
-  expect(html).toContain("$900.00");
+  expect(html).toMatch(
+    /<button.*Add account.*href="\/overview#accounts"[^>]*>Restore an account/,
+  );
+  expect(html).not.toMatch(/Start with an account|View data|\$900/);
 });
 
 it("gives a signed-in owner without accounts a first step", () => {
-  const html = render(
-    <Balances
-      report={{
-        ...balances,
-        net_worth: null,
-        coverage: { included: 0, total: 0, unavailable: [], unsupported: [] },
-      }}
-      accounts={[]}
-      signedIn
-    />,
-  );
+  const html = without(false);
   expect(html).toContain("Start with an account");
-  expect(html).toContain('href="/accounts"');
-  expect(html).not.toMatch(/\$\d|Unavailable|sample/i);
+  expect(html).toContain("Add account");
+  expect(html).not.toMatch(/\$\d|Unavailable|sample|Restore/i);
+});
+
+it("never takes a list that loads or fails for a first visit", () => {
+  expect(without()).toContain("Loading net worth…");
+  expect(without(null)).toContain("No active accounts");
+  for (const archived of [undefined, null])
+    expect(without(archived)).not.toMatch(/first account|Start with/);
+});
+
+it("changes nothing in the demo", () => {
+  expect(without(false, false)).toContain("No accounts yet");
+  expect(without(true, false)).toContain("Account details");
+  for (const archived of [true, false])
+    expect(without(archived, false)).not.toMatch(/<button|Restore/);
 });
 
 it.each([
   ["/v1/demo/overview", ["Net worth"], "$1,300<"],
-  ["/v1/demo/cash-flow", [], ""],
+  ["/v1/demo/cash-flow", ["This month"], ""],
+  ["/v1/demo/transactions", ["Recent activity"], ""],
   ["/v1/demo/accounts", ["Accounts"], ""],
   ["/v1/demo/alerts", ["Alerts"], ""],
 ])("keeps the other tiles when %s fails", async (failed, names, absent) => {
@@ -690,6 +698,7 @@ it.each([
     "/v1/demo/cash-flow": flow,
     "/v1/demo/accounts": accounts,
     "/v1/demo/alerts": { alerts: [] },
+    "/v1/demo/transactions": { items: [], next_cursor: null },
   };
   const timeout = vi.spyOn(AbortSignal, "timeout");
   const fetch = vi.fn(async (request: Request) => {
@@ -715,10 +724,15 @@ it.each([
   );
   expect(html).toContain("Loading questions…");
   if (failed !== "/v1/demo/accounts") {
-    expect(html).toContain('aria-label="Cash"');
+    expect(html).toContain('data-account="a"');
     expect(html).not.toContain("What you have");
   }
-  expect(timeout.mock.calls).toEqual(Array(4).fill([10000]));
+  // Two more tell whether what was kept in the month can be said.
+  const checks =
+    failed === "/v1/demo/cash-flow"
+      ? []
+      : ["/v1/demo/cash-flow/breakdown?interval=month", "/v1/demo/recaps"];
+  expect(timeout.mock.calls).toEqual(Array(5 + checks.length).fill([10000]));
   expect(
     fetch.mock.calls
       .map(([request]) => {
@@ -728,15 +742,19 @@ it.each([
         return url.pathname + url.search;
       })
       .sort(),
-  ).toEqual([
-    "/v1/demo/accounts",
-    "/v1/demo/alerts",
-    "/v1/demo/cash-flow",
-    "/v1/demo/overview",
-  ]);
+  ).toEqual(
+    [
+      ...checks,
+      "/v1/demo/accounts",
+      "/v1/demo/alerts",
+      "/v1/demo/cash-flow",
+      "/v1/demo/overview",
+      "/v1/demo/transactions",
+    ].sort(),
+  );
 });
 
-it("keeps distinct coverage and stale dates with their own values", () => {
+it("keeps distinct coverage and older dates with their own values", () => {
   const html = render(
     <>
       <Balances report={balances} accounts={accounts} />
@@ -750,7 +768,7 @@ it("keeps distinct coverage and stale dates with their own values", () => {
     </>,
   );
   expect(html).toMatch(
-    /Stale.*Partial: 1 of 2 accounts included.*Spending.*Partial: 3 of 4 accounts included/,
+    /1 of 2 accounts included.*Oldest balance.*Spending.*Partial: 3 of 4 accounts included/,
   );
-  expect(html.match(/Stale/g)).toHaveLength(1);
+  expect(html.match(/Oldest balance/g)).toHaveLength(1);
 });

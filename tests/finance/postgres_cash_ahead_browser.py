@@ -125,10 +125,10 @@ def test_the_next_30_days_of_one_account(
         again.click()
         expect(tile.get_by_role("slider")).to_be_visible()
 
-        # A cash account on Overview leads to its own days.
-        page.goto(url + "/overview")
-        page.get_by_role("button", name=re.compile("^Savings")).click()
-        link = page.get_by_role("link", name="Next 30 days")
+        # A cash account leads to its own days.
+        page.goto(url + "/overview#accounts")
+        savings = page.get_by_role("dialog").get_by_role("article", name="Savings")
+        link = savings.get_by_role("link", name="Next 30 days")
         link.click()
         picker = tile.get_by_label("Account")
         expect(picker.locator("option:checked")).to_have_text("Savings")

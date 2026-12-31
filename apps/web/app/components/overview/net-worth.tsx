@@ -1,7 +1,7 @@
 "use client";
 
 import type { components } from "@finance/api-client";
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { ChartHelp, ChartTable } from "../charts/chart-panel";
 import { axisFormatter, toPlotNumber } from "../charts/charts-format";
 import { readNetWorth } from "../charts/charts-views";
@@ -11,7 +11,14 @@ import { Birds } from "../hills/birds";
 import { Sun } from "../hills/sun";
 import { scaleOf } from "../hills/hills";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
-import { money, signed } from "./format";
+import { localToday, money, shortDate, signed } from "./format";
+import {
+  comparable,
+  shapeOf,
+  trackedSince,
+  withoutTheEmptyStart,
+  type FittedOverview,
+} from "./history-range";
 import { SceneAmount } from "./tile";
 
 type Schema = components["schemas"];
@@ -22,9 +29,10 @@ type Estimate = Schema["EstimatedHistory"];
 type Point = Schema["NetWorthPoint"] &
   Partial<Pick<Schema["EstimatedPoint"], "estimated">>;
 
-const tile =
-  "relative flex min-h-[31.5rem] flex-col overflow-hidden rounded-[1.75rem] bg-mint sm:min-h-[34rem]";
-const head = "relative z-10 p-5 pb-0 sm:p-8 sm:pb-0";
+const tile = "relative flex flex-col overflow-hidden rounded-[1.75rem] bg-mint";
+const head = "relative z-10 p-5 sm:p-8";
+/** The hills get as much room as they have to say. */
+const heights = { full: "min-h-44 sm:min-h-52", short: "min-h-36" };
 
 // Reserve the top line on phones and the right edge on wider screens.
 const skySpace = "sm:pr-[calc(6%+14rem)]";
@@ -32,25 +40,41 @@ function Sky() {
   return (
     <>
       <Sun />
-      <Birds className="right-19 top-6 w-12 sm:right-[calc(6%+8.5rem)] sm:top-12 sm:w-20" />
+      {/* At very large text the words need their place. */}
+      <div className="absolute inset-x-0 top-0 @container">
+        <Birds className="right-19 top-6 w-12 @max-[15rem]:hidden sm:right-[calc(6%+8.5rem)] sm:top-12 sm:w-20" />
+      </div>
     </>
   );
 }
 
-/** The tile without figures, for a failure or a first step in the same place. */
-export function NetWorthFrame({ children }: { children: ReactNode }) {
+/** The tile without figures, for a first step in the same place. */
+export function NetWorthFrame({
+  className = "min-h-80",
+  children,
+}: {
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <div className={tile}>
+    <div className={`${tile} ${className}`}>
       <div className="[&_circle]:animate-none! [&_g]:animate-none!">
         <Sky />
       </div>
       <div className={`${head} ${skySpace} max-sm:pt-18 max-w-xl`}>
         {children}
       </div>
-      <div className="relative min-h-40 flex-1">
+      <div className="relative min-h-24 flex-1">
         <Ground />
       </div>
     </div>
+  );
+}
+
+/** As tall as while it loads, so that trying again moves nothing. */
+export function FailedNetWorth({ children }: { children: ReactNode }) {
+  return (
+    <NetWorthFrame className="min-h-102 sm:min-h-113">{children}</NetWorthFrame>
   );
 }
 
@@ -74,7 +98,10 @@ interface Told {
  * than the total above, so it shows only when the owner asks for it (RKI-209). An API
  * from before RKI-188 sends none.
  */
-function shownEstimate(report?: Overview, cash = false): Estimate | null {
+export function shownEstimate(
+  report?: Overview,
+  cash = false,
+): Estimate | null {
   const estimate = report?.estimated_history ?? null;
   return estimate?.covers === "cash_and_cards" && !cash ? null : estimate;
 }
@@ -91,12 +118,13 @@ function historyOf(
 function isPartialTotal(
   report: Overview,
   estimate: Estimate | null,
+  history: readonly Point[],
   index: number,
 ) {
   return (
     !estimate &&
-    index === report.history.length - 1 &&
-    report.history[index].amount === null &&
+    index === history.length - 1 &&
+    history[index].amount === null &&
     report.net_worth !== null
   );
 }
@@ -104,19 +132,21 @@ function isPartialTotal(
 /** Both the words that show and the ones that a screen reader hears for a month. */
 function monthChange(
   report: Overview,
-  cash: boolean,
+  estimate: Estimate | null,
+  history: readonly Point[],
   names: string[],
   index: number,
 ) {
-  const estimate = shownEstimate(report, cash);
-  const history = historyOf(report, estimate);
   const { amount, change } = history[index];
+  // Nothing was known before that, so there is nothing to compare with either.
+  if (index === 0 && history[0] !== historyOf(report, estimate)[0])
+    return { note: "The first known balance" };
   const { baseline, since } = report.change;
   const earlier = index === 0 ? date(since) : names[index - 1];
   // The estimate comes without its amount on the day before the first month.
   const first = estimate ? undefined : baseline;
   const known = index === 0 ? first : history[index - 1].amount;
-  if (isPartialTotal(report, estimate, index))
+  if (isPartialTotal(report, estimate, history, index))
     return { note: "Not every account has a figure, so it is not drawn" };
   if (amount === null) return { note: `No data for ${names[index]}` };
   if (known === null) return { note: `No figure for ${earlier} to compare` };
@@ -138,59 +168,39 @@ function estimated(change: Change & { estimated?: boolean }) {
 }
 
 /**
- * Where the history of the same accounts as now begins, if the API can tell. Older ones
- * do not send the change to the end.
+ * The change over what is drawn, which only the API can tell. Where another account
+ * came later, it is the change since then. That it is estimated shows in the dashed line,
+ * so only screen readers get the word.
  */
-function startOf(history: readonly Point[], names: string[]) {
-  if (history[history.length - 1]?.amount == null) return null;
-  const first = history.findIndex(
-    ({ change_to_end }) => change_to_end?.amount != null,
-  );
-  return first < 0 ? null : `History starts ${names[first]}`;
-}
-
-/**
- * The change over the period, which only the API can tell. That it is estimated shows in
- * the dashed line, so only screen readers get the word.
- */
-function periodChange(report: Overview, cash: boolean, names: string[]): Told {
-  const estimate = shownEstimate(report, cash);
-  const history = historyOf(report, estimate);
-  const starts = startOf(history, names);
-  if (estimate) {
-    const { change, covers } = estimate;
-    const value = change && changeText(change);
-    const what = covers === "cash_and_cards" ? "in cash minus cards " : "";
-    if (value)
-      return {
+function periodChange(
+  report: Overview,
+  estimate: Estimate | null,
+  history: readonly Point[],
+  names: string[],
+): Told | null {
+  const change = estimate ? estimate.change : report.change;
+  const what =
+    estimate?.covers === "cash_and_cards" ? "in cash minus cards " : "";
+  const told = (change: Change & { estimated?: boolean }, since: string) => {
+    const value = changeText(change);
+    return (
+      value && {
         value,
-        note: `${what}since ${date(change.since)}`,
+        note: `${what}since ${since}`,
         unseen: estimated(change),
-      };
-    if (starts) return { note: starts };
-    const partial = history[history.length - 1]?.amount === null;
-    return {
-      value: "Change unavailable",
-      note: `since ${date(report.change.since)}, ${partial ? "as the total is now partial" : "as no earlier day has the same accounts"}`,
-    };
-  }
-  const { since, baseline } = report.change;
-  const value = changeText(report.change);
-  if (value) return { value, note: `since ${date(since)}` };
-  if (starts) return { note: starts };
-  const end = history[history.length - 1]?.amount ?? null;
-  const reason =
-    baseline === null
-      ? "which has no figure"
-      : end === null
-        ? report.net_worth === null
-          ? "as there is no figure now"
-          : "as the total is now partial"
-        : "when other accounts counted";
-  return {
-    value: "Change unavailable",
-    note: `since ${date(since)}, ${reason}`,
+      }
+    );
   };
+  const period =
+    change && told(change, date(change.since ?? report.change.since));
+  if (period) return period;
+  // The last point compares with itself. Older APIs do not send the change to the end.
+  const first = history.findIndex(
+    ({ change_to_end }, index) =>
+      index < history.length - 1 && change_to_end?.amount != null,
+  );
+  if (history.at(-1)?.amount == null || first < 0) return null;
+  return told(history[first].change_to_end!, names[first]) || null;
 }
 
 /** The last month, if it was not over when the report was read. */
@@ -199,15 +209,65 @@ function openMonth({ interval, day, as_of }: Overview) {
   return interval === "month" && as_of.slice(0, 7) <= month ? month : null;
 }
 
+/**
+ * What the figure is called. A part of the money is never called net worth.
+ */
+function nameOf({ coverage: { included, total }, net_worth }: Overview) {
+  if (included >= total || net_worth === null) return "Net worth";
+  return included === 1 ? "Known balance" : "Known net worth";
+}
+
+/** One line for the date, the accounts and anything that makes the figure less sure. */
+function About({ report }: { report: Overview }) {
+  const { day, as_of, oldest_balance, coverage, warnings } = report;
+  const { included, total } = coverage;
+  // The report's own clock is in UTC, which can already be on the next day.
+  const today = day === as_of.slice(0, 10) || day === localToday();
+  const has = (code: string) => warnings.some((one) => one.code === code);
+  const facts = [
+    today ? (
+      "Updated today"
+    ) : (
+      <>
+        As of <time dateTime={day}>{date(day)}</time>
+      </>
+    ),
+    included < total
+      ? `${included} of ${total} accounts included`
+      : `${total} ${total === 1 ? "account" : "accounts"}`,
+    oldest_balance &&
+      oldest_balance < day &&
+      `Oldest balance from ${shortDate(oldest_balance, day)}`,
+    has("possible_copies") && "Possible copies left out",
+    has("unsaved_transactions") && "Some transactions missing",
+  ].filter(Boolean);
+  return (
+    <p data-part="about" className="mt-1.5 text-sm leading-6">
+      {facts.map((fact, index) => (
+        <Fragment key={index}>
+          {index > 0 && " · "}
+          {fact}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
 export function NetWorth({
   report,
   announce = true,
+  tall = false,
+  missing,
   children,
 }: {
   /** Left out while loading. */
-  report?: Overview;
+  report?: FittedOverview;
   announce?: boolean;
-  /** What the figure covers, below the tile, given the estimate that shows. */
+  /** Another period needs all of the room, so this one keeps it. */
+  tall?: boolean;
+  /** What the figure leaves out, in the tile, because it must not be overlooked. */
+  missing?: (estimate: Estimate | null) => ReactNode;
+  /** What else there is to know, below the tile, given the estimate that shows. */
   children?: (estimate: Estimate | null) => ReactNode;
 }) {
   const [cash, setCash] = useState(false);
@@ -222,22 +282,30 @@ export function NetWorth({
       ? picked.index
       : null;
   const hasCash = report?.estimated_history?.covers === "cash_and_cards";
-  const estimate = useMemo(() => shownEstimate(report, cash), [report, cash]);
-  const history: readonly Point[] | undefined =
-    estimate?.history ?? report?.history;
+  // A young history is told by days, unless the months of the estimate are asked for.
+  const drawnFrom = cash ? report : (report?.recent ?? report);
+  const recent = !!report?.recent && drawnFrom === report.recent;
+  const estimate = useMemo(
+    () => shownEstimate(drawnFrom, cash),
+    [drawnFrom, cash],
+  );
+  const history = useMemo<readonly Point[]>(() => {
+    if (!drawnFrom) return [];
+    const all = historyOf(drawnFrom, estimate);
+    return recent ? comparable(all) : withoutTheEmptyStart(all);
+  }, [drawnFrom, estimate, recent]);
   const name =
     estimate?.covers === "cash_and_cards" ? "Cash minus cards" : "Net worth";
   const currency = report?.currency ?? "USD";
-  const interval = report?.interval ?? "month";
+  const interval = drawnFrom?.interval ?? "month";
+  const shape = shapeOf(history, interval, recent);
   const view = useMemo(
-    () =>
-      history &&
-      readNetWorth({ currency, interval, points: history }, "en-US", name),
+    () => readNetWorth({ currency, interval, points: history }, "en-US", name),
     [history, currency, interval, name],
   );
   const months = useMemo(
     () =>
-      (history ?? []).map(({ amount, period, estimated, change }, index) => ({
+      history.map(({ amount, period, estimated, change }, index) => ({
         name: view?.rows[index].label ?? "",
         short: interval === "day" ? String(+period.slice(-2)) : undefined,
         value: toPlotNumber(amount),
@@ -249,14 +317,12 @@ export function NetWorth({
       })),
     [history, view, interval, currency],
   );
-  const known = history?.some(({ amount }) => amount !== null);
-  const drawn = view && known;
+  const names = months.map(({ name }) => name);
   const scale = scaleOf(months.map(({ value }) => value));
 
   function read(index: number) {
-    const { amount, partial, period, estimated } = history![index];
-    const total = isPartialTotal(report!, estimate, index);
-    const names = view!.rows.map(({ label }) => label);
+    const { amount, partial, period, estimated } = history[index];
+    const total = isPartialTotal(drawnFrom!, estimate, history, index);
     const states = [
       estimated && amount !== null && "estimated",
       (total || (partial && amount !== null)) && "partial",
@@ -264,9 +330,12 @@ export function NetWorth({
     return {
       amount: total ? report!.net_worth : amount,
       state:
-        (period === openMonth(report!) ? " so far" : "") +
+        (period === openMonth(drawnFrom!) ? " so far" : "") +
         (states.length > 0 ? ` (${states.join(", ")})` : ""),
-      change: { value: "", ...monthChange(report!, cash, names, index) },
+      change: {
+        value: "",
+        ...monthChange(drawnFrom!, estimate, history, names, index),
+      },
     };
   }
   function describe(index: number) {
@@ -274,75 +343,81 @@ export function NetWorth({
     const parts = [change.value, change.note].filter(Boolean).join(" ");
     return `${money(amount, currency)}${state}. ${parts}`;
   }
-  const month = report && view && selected !== null ? read(selected) : null;
-  const change: Told | undefined =
+  const month = selected !== null && history[selected] ? read(selected) : null;
+  const change: Told | null =
     month?.change ??
-    (report &&
-      periodChange(
-        report,
-        cash,
-        view!.rows.map(({ label }) => label),
-      ));
+    // One day of a month that was asked for still says how it differs from the day before.
+    (drawnFrom && (shape !== "none" || (interval === "day" && !recent))
+      ? periodChange(drawnFrom, estimate, history, names)
+      : null);
+  const first = !cash && trackedSince(drawnFrom?.history ?? []);
+  const since =
+    shape === "none" && first && first.day !== report?.day && first.day;
 
   return (
     <div className="scene">
-      <div className={tile}>
+      <div className={tile} data-history={report && shape}>
         {report && <Sky />}
         <div className={`${head} ${skySpace} @container`}>
-          <h2 className="font-semibold max-sm:min-h-12 max-sm:pr-28 sm:text-lg">
-            Net worth
+          <h2 className="font-semibold max-sm:min-h-12 max-sm:pr-[min(7rem,40%)] sm:text-lg">
+            {report ? nameOf(report) : "Net worth"}
           </h2>
           <SceneAmount amount={report && report.net_worth} />
-          {change ? (
-            <>
-              <p className="mt-1 text-sm">Cash + investments − debt</p>
-              {/* Its own part, because it can speak of another figure than the one above. */}
-              <div className="mt-3 border-t border-ink/15 pt-1">
-                <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3">
-                  <h3 className="text-sm font-semibold">History</h3>
-                  {hasCash && (
-                    <button
-                      type="button"
-                      aria-pressed={cash}
-                      onClick={() => setCash(!cash)}
-                      className="min-h-11 rounded-full border border-ink/25 px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
-                    >
-                      Cash minus cards
-                    </button>
-                  )}
-                </div>
-                {/* Its words take more lines for a month, and the hills must not move. */}
-                <p className="figure min-h-[3lh] text-sm sm:text-base">
-                  {month && (
-                    <span data-part="picked" className="block">
-                      {months[selected!].name}
-                      {month.state}:{" "}
-                      <strong>{money(month.amount, currency)}</strong>
-                    </span>
-                  )}
-                  {change.value && (
-                    <>
-                      <strong>{change.value}</strong>{" "}
-                    </>
-                  )}
-                  {change.note}
-                  {change.unseen && (
-                    <span className="sr-only">{change.unseen}</span>
-                  )}
-                </p>
-              </div>
-            </>
-          ) : (
+          {!report && (
+            // As tall as the words of a full year, so that the hills stay in place.
             <p
-              className="mt-2 sm:text-lg"
+              className="mt-2 min-h-22 sm:min-h-14 sm:text-lg"
               role={announce ? "status" : undefined}
             >
               Loading net worth…
             </p>
           )}
+          {report && (
+            // The words for a month can take a line more, and the hills must not move.
+            <div className={shape === "none" ? "" : "max-sm:min-h-24"}>
+              {(shape !== "none" || change) && (
+                <p
+                  data-part="change"
+                  className="figure mt-2 min-h-[1lh] text-sm sm:text-base"
+                >
+                  {month && (
+                    <span data-part="picked">
+                      {months[selected!].name}
+                      {month.state}:{" "}
+                      <strong>{money(month.amount, currency)}</strong>{" "}
+                    </span>
+                  )}
+                  {change?.value && (
+                    <>
+                      <strong>{change.value}</strong>{" "}
+                    </>
+                  )}
+                  {change?.note}
+                  {change?.unseen && (
+                    <span className="sr-only">{change.unseen}</span>
+                  )}
+                </p>
+              )}
+              {/* On phones the words for a month take its place. */}
+              <div className={month ? "max-sm:hidden" : ""}>
+                <About report={report} />
+              </div>
+            </div>
+          )}
+          {report && since && (
+            <p className="text-sm leading-6">
+              Tracking{" "}
+              {report.coverage.total === 1 ? "this balance" : "balances"} since{" "}
+              {shortDate(since, report.day)}
+            </p>
+          )}
+          {report && report.net_worth === null && (
+            <p className="text-sm leading-6">No USD balance is known yet.</p>
+          )}
+          {missing?.(estimate)}
         </div>
-        <div className="relative mt-6 min-h-52 flex-1 sm:mt-4">
-          {drawn ? (
+        {shape !== "none" && (
+          <div className={`relative flex-1 ${heights[tall ? "full" : shape]}`}>
             <HillsScene
               label={`${name} by ${interval}`}
               unit={interval}
@@ -356,48 +431,46 @@ export function NetWorth({
               }
               describe={describe}
             />
-          ) : (
+          </div>
+        )}
+        {!report && (
+          <div className={`relative flex-1 ${heights.full}`}>
             <Ground />
-          )}
-        </div>
+          </div>
+        )}
       </div>
-      {/* As tall as it will be, so that nothing below moves when the figures arrive. */}
-      <div className="mt-3 flex min-h-34 flex-wrap content-start gap-x-8 text-sm leading-6 text-muted *:open:basis-full sm:min-h-19 sm:px-2">
-        {report && (
+      <div className="mt-3 flex flex-wrap content-start items-start gap-x-8 text-sm leading-6 text-muted *:open:basis-full empty:hidden sm:px-2">
+        {drawnFrom && (
           <>
-            <p className="basis-full text-[0.8125rem] sm:text-sm sm:leading-6">
-              As of <time dateTime={report.day}>{date(report.day)}</time>
-              {report.oldest_balance && report.oldest_balance < report.day && (
-                <strong className="text-warning"> · Stale</strong>
-              )}
-              {scale && scale.low !== 0 && (
-                <>
-                  . The hills start at{" "}
-                  {axisFormatter(
-                    [scale.low, scale.high],
-                    currency,
-                    "en-US",
-                  )(scale.low)}
-                  , not zero.
-                </>
-              )}
-              {estimate &&
-                drawn &&
-                `${scale?.low === 0 ? "." : ""} The dashed line is an estimate.`}
-            </p>
-            {!known && report.net_worth === null && (
+            {shape !== "none" && ((scale && scale.low !== 0) || estimate) && (
               <p className="basis-full">
-                No net worth is known for this period yet. The hills appear once
-                an account has a balance in USD.
+                {[
+                  scale &&
+                    scale.low !== 0 &&
+                    `The hills start at ${axisFormatter([scale.low, scale.high], currency, "en-US")(scale.low)}, not zero.`,
+                  estimate && "The dashed line is an estimate.",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
               </p>
             )}
+            {hasCash && (
+              <button
+                type="button"
+                aria-pressed={cash}
+                onClick={() => setCash(!cash)}
+                className="min-h-11 rounded-full border border-muted px-4 font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-white"
+              >
+                Cash minus cards
+              </button>
+            )}
             {children?.(estimate)}
-            {drawn && (
+            {shape !== "none" && view && (
               <ChartTable
                 view={{
                   ...view,
                   rows: view.rows.map((row, index) =>
-                    history?.[index].period === openMonth(report)
+                    history[index].period === openMonth(drawnFrom)
                       ? { ...row, label: `${row.label} so far` }
                       : row,
                   ),
@@ -409,7 +482,7 @@ export function NetWorth({
                 className="text-ink"
               />
             )}
-            {drawn && (
+            {shape !== "none" && (
               <ChartHelp title={name}>
                 History changes. The total stays the same.
               </ChartHelp>

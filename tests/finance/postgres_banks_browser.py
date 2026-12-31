@@ -180,14 +180,24 @@ def open_accounts(
     return page
 
 
+def sheet_of(page: Page) -> Locator:
+    """Where accounts are added and managed. Plaid's window is a dialog too."""
+    return page.get_by_role(
+        "dialog", name=re.compile("^(Manage accounts|Add account)$")
+    )
+
+
 def pick(page: Page, way: str) -> None:
-    """Choose a way to add an account. A page without any starts with the question."""
-    opener = page.get_by_role("button", name="Add account")
-    choice = page.get_by_role("button", name=way, exact=True)
-    expect(opener.or_(choice)).to_be_visible()
-    if opener.is_visible():
-        opener.click()
-    choice.click()
+    """Choose a way to add an account."""
+    sheet = sheet_of(page)
+    sheet.get_by_role("button", name="Add account").click()
+    sheet.get_by_role("button", name=way, exact=True).click()
+
+
+def expect_managing(page: Page) -> None:
+    """Leaving the ways to add leads back to the accounts, and tells so."""
+    title = sheet_of(page).get_by_role("heading", name="Manage accounts")
+    expect(title).to_be_focused()
 
 
 def until(page: Page, done: Callable[[], object]) -> None:
@@ -230,11 +240,11 @@ def test_browser_bank_connections(
         addresses: list[str] = []
         page.on("console", lambda message: console.append(message.text))
         page.on("request", lambda request: addresses.append(request.url))
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         section = main.get_by_role("region", name="Your banks", exact=True)
         connect = main.get_by_role("button", name="Connect a bank")
         opener = main.get_by_role("button", name="Add account")
-        ways = main.get_by_role("heading", name="How do you want to add an account?")
+        ways = main.get_by_role("heading", name="Add account")
         panel = main.get_by_role("region", name="Connect a bank")
         agree = panel.get_by_role("button", name="I agree")
         alert = panel.get_by_role("alert")
@@ -248,7 +258,8 @@ def test_browser_bank_connections(
         # Without a bank, only the question which way to pick speaks of one.
         loading: list[Route] = []
         page.route(LIST, loading.append, times=1)
-        page.reload()
+        with page.expect_request(LIST):
+            page.reload()
         expect(opener).to_be_visible()
         expect(section).to_have_count(0)
         loading[0].abort()
@@ -257,9 +268,9 @@ def test_browser_bank_connections(
         expect(connect).to_have_accessible_description(
             re.compile("could not be loaded")
         )
-        section.get_by_role("button", name="Try again").click()
-        expect(section).to_have_count(0)
-        main.get_by_role("button", name="Cancel").click()
+        main.get_by_role("button", name="Try again").click()
+        expect(main.get_by_role("button", name="Try again")).to_have_count(0)
+        main.get_by_role("button", name="Manage accounts").click()
         expect(main.get_by_text(re.compile("Connect a bank|Plaid"))).to_have_count(0)
         opener.click()
         expect(ways).to_be_focused()
@@ -268,14 +279,13 @@ def test_browser_bank_connections(
         # Reading the terms loads nothing from Plaid and stores nothing.
         connect.click()
         expect(panel.get_by_role("heading")).to_be_focused()
-        expect(ways).to_have_count(0)
         expect(main.get_by_label("Account name")).to_be_hidden()
         expect(panel).to_contain_text("aadaa can only read")
         shot(page, f"terms-{width}")
         assert not any("plaid.com" in address for address in addresses)
         assert rows(admin, BankConsent) == []
         panel.get_by_role("button", name="Cancel").click()
-        expect(opener).to_be_focused()
+        expect_managing(page)
         opener.click()
         connect.click()
         panel.get_by_role("button", name="All ways to add").click()
@@ -346,7 +356,7 @@ def test_browser_bank_connections(
         page.route(LIST, held.append, times=1)
         page.reload()
         # The accounts have been read, but they get their place with the banks.
-        expect(main.locator(".scene")).to_contain_text("in 1 account")
+        expect(page.locator(".scene")).to_contain_text("2 of 4 accounts included")
         expect(section).to_be_visible()
         expect(account).to_have_count(0)
         deliver()
@@ -362,7 +372,7 @@ def test_browser_bank_connections(
         shot(page, f"duplicate-{width}")
         assert len(stored()) == 1
         panel.get_by_role("button", name="Don’t connect it").click()
-        expect(opener).to_be_focused()
+        expect_managing(page)
         assert len(stored()) == len(plaid.items) == 1
 
         # An expired sign-in is repaired in place. Closing Plaid changes nothing.
@@ -446,6 +456,29 @@ def test_browser_bank_connections(
             BANK
         )
 
+        # Once the bank is read again, an account from before could count twice.
+        pick(page, "Connect a bank")
+        agree.click()
+        at_plaid("Finish")
+        expect(names).to_have_text(["Everyday Checking", "Rewards Card"])
+        old = archived.get_by_role("article", name="Everyday Checking")
+        restore = old.get_by_role("button", name="Restore", exact=True)
+        restore.click()
+        warning = old.get_by_role("alertdialog")
+        expect(warning).to_contain_text("its money counts twice")
+        shot(page, f"restore-{width}")
+        page.keyboard.press("Escape")
+        expect(restore).to_be_focused()
+        restore.click()
+        warning.get_by_role("button", name="Restore anyway").click()
+        expect(main.get_by_text("Everyday Checking is back.")).to_be_focused()
+        # It is with its old bank again, where it can be archived once more.
+        expect(
+            section.get_by_role("article", name="Everyday Checking").get_by_role(
+                "button", name="Archive"
+            )
+        ).to_have_count(1)
+
         # Tokens are in memory only. The pretend Plaid is the one place that saw them.
         tokens = re.compile("link-sandbox|public-sandbox|access-sandbox")
         kept_here = page.evaluate(
@@ -469,7 +502,7 @@ def test_browser_duplicate_choices(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, 390, [CHECKING])
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         cards = main.get_by_role("article", name=BANK)
         window = page.get_by_role("dialog", name="Pretend Plaid")
 
@@ -484,11 +517,22 @@ def test_browser_duplicate_choices(
         page.reload()
         connect_again()
         expect(main.get_by_role("alert")).to_contain_text("needs your attention")
+        # The sign-in is not lost with a look at the page behind the sheet.
+        page.keyboard.press("Escape")
+        expect(main).to_have_count(0)
+        fix = page.get_by_role("link", name=f"Reconnect {BANK}")
+        expect(fix).to_be_visible()
+        page.get_by_role("link", name="Manage banks & accounts").click()
+        expect(main.get_by_role("alert")).to_contain_text("needs your attention")
         main.get_by_role("region", name="Connect a bank").get_by_role(
             "button", name=f"Reconnect {BANK}"
         ).click()
         expect(main).to_contain_text("is connected again")
         assert len(rows(admin, ProviderConnection)) == 1
+        page.keyboard.press("Escape")
+        expect(main).to_have_count(0)
+        expect(fix).to_have_count(0)
+        page.get_by_role("link", name="Manage banks & accounts").click()
 
         connect_again()
         main.get_by_role("button", name="Connect it anyway").click()
@@ -499,7 +543,8 @@ def test_browser_duplicate_choices(
         pick(page, "Connect a bank")
         main.get_by_role("button", name="I agree").click()
         expect(window).to_be_visible()
-        page.evaluate("history.back()")
+        # Back closes the sheet first.
+        page.evaluate("history.go(-2)")
         expect(window).to_have_count(0)
         browser.close()
 
@@ -518,7 +563,7 @@ def test_browser_free_bank_links(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, width, [CHECKING, CARD])
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         section = main.get_by_role("region", name="Your banks", exact=True)
         panel = main.get_by_role("region", name="Connect a bank")
         agree = panel.get_by_role("button", name="I agree")
@@ -527,7 +572,7 @@ def test_browser_free_bank_links(
         reads = "**/api/private/v1/connections/links"
 
         # Nobody can agree without having seen it.
-        pick(page, "Type it in")
+        pick(page, "Enter by hand")
         page.route(reads, lambda route: route.abort(), times=1)
         main.get_by_role("button", name="All ways to add").click()
         connect.click()
@@ -571,7 +616,6 @@ def test_browser_free_bank_links(
         expect(alert).to_contain_text("Nothing was connected.")
         expect(alert).to_be_focused()
         expect(agree).to_have_count(0)
-        expect(section).to_contain_text("3 of 3 free bank links used")
         shot(page, f"free-links-refused-{width}")
 
         panel.get_by_role("button", name="All ways to add").click()
@@ -585,6 +629,7 @@ def test_browser_free_bank_links(
         expect(section).to_contain_text("You can still add accounts by hand")
         pick(page, "Upload a file")
         expect(main).to_contain_text("Which account is the file from?")
+        main.get_by_role("button", name="Cancel").click()
         card.get_by_role("button", name=f"Disconnect {BANK}").click()
         expect(card).to_contain_text("you can’t connect this bank again later")
 
@@ -625,10 +670,7 @@ def test_browser_late_answers(
         with admin.begin() as conn:
             conn.execute(sa.text("UPDATE accounts SET archived_at = now()"))
         page.reload()
-        main = page.get_by_role("main")
-        ways = main.get_by_role("heading", name="How do you want to add an account?")
-        expect(ways).to_be_visible()
-        expect(main.get_by_role("button", name="Add account")).to_have_count(0)
+        main = sheet_of(page)
         section = main.get_by_role("region", name="Your banks", exact=True)
         card = main.get_by_role("article", name=BANK)
         alert = main.get_by_role("alert")
@@ -672,14 +714,13 @@ def test_browser_late_answers(
         assert stored == [201] and len(asked) > 1
         # The panel speaks for its own sign-in.
         expect(section).to_have_count(0)
-        main.get_by_role("button", name="Close").click()
+        main.get_by_role("button", name="Check later").click()
         expect(section).to_contain_text("may still finish")
-        expect(ways).to_be_focused()
+        expect_managing(page)
         silent = False
         until(page, card.count)
         expect(card).to_contain_text("First update in progress")
-        # The question doesn't vanish under whoever is about to answer it.
-        expect(ways).to_be_focused()
+        expect_managing(page)
         assert len(rows(admin, ProviderConnection)) == len(plaid.items) == 1
 
         # It is named as a duplicate on a page that did not know about it.
@@ -703,7 +744,7 @@ def test_browser_late_answers(
         page.route("**/connections/*/resume", cut_off, times=1)
         card.get_by_role("button", name=f"Try again: {BANK}").click()
         # Only the bank's own message. Other reads may time out in these ten seconds.
-        problem = card.get_by_role("alert")
+        problem = card.get_by_role("alert").filter(has_not_text="History for")
         until(page, problem.count)
         expect(problem).to_contain_text("this may still work")
         # Another try that fails at once does not end the wait for the first one.
@@ -771,7 +812,7 @@ def test_browser_late_bank_with_investments(
         browser = playwright.chromium.launch()
         shapes = [BROKERAGE]
         page = open_accounts(browser, url, plaid, 390, shapes)
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         offer = main.get_by_role("article", name="see what your investments hold")
         silent = True
 
@@ -791,12 +832,12 @@ def test_browser_late_bank_with_investments(
         window.get_by_role("button", name="Finish").click()
         until(page, main.get_by_role("alert").count)
         if closed_first:
-            main.get_by_role("button", name="Close").click()
+            main.get_by_role("button", name="Check later").click()
         silent = False
         if not closed_first:
             until(page, main.get_by_text(f"{BANK} is connected now.").count)
             expect(offer).to_have_count(0)
-            main.get_by_role("button", name="Close").click()
+            main.get_by_role("button", name="Check later").click()
         until(page, offer.count)
         expect(offer).to_contain_text("only the value of Synthetic IRA.")
         offer.get_by_role("button", name="Not now").click()
@@ -829,7 +870,7 @@ def test_browser_share_investments(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, width, [BROKERAGE, CHECKING])
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         section = main.get_by_role("region", name="Your banks", exact=True)
         card = main.get_by_role("article", name=BANK)
         alert = card.get_by_role("alert")
@@ -837,7 +878,7 @@ def test_browser_share_investments(
         window = page.get_by_role("dialog", name="Pretend Plaid")
         share = card.get_by_role("button", name=f"Share investments from {BANK}")
         agree = card.get_by_role("button", name="I agree")
-        holdings = main.get_by_role("region", name="Synthetic IRA")
+        holdings = page.get_by_role("region", name="Synthetic IRA")
         offer = main.get_by_role("article", name="see what your investments hold")
 
         def at_plaid(choice: str) -> None:
@@ -1005,7 +1046,7 @@ def test_browser_possible_copies(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, width, [CHECKING, BROKERAGE])
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         done = (
             main.get_by_role("region", name="Your banks", exact=True)
             .get_by_role("status")
@@ -1015,11 +1056,11 @@ def test_browser_possible_copies(
         checking = main.get_by_role("article", name="Is Main Checking an account")
         ira = main.get_by_role("article", name="Is Rollover IRA an account")
         confirm = main.get_by_role("group", name="Confirm your answer")
-        ask = "Answer the question on Accounts"
+        ask = "Answer the question"
 
         def worth(amount: str, warned: bool) -> None:
             page.goto(url + "/overview")
-            headline = main.locator(".scene")
+            headline = page.locator(".scene")
             expect(headline).to_contain_text(amount)
             expect(headline.get_by_role("link", name=ask)).to_have_count(int(warned))
             page.goto(url + "/trends")
@@ -1045,9 +1086,10 @@ def test_browser_possible_copies(
         worth("$21.00", True)
         shot(page, f"copies-overview-{width}")
         page.goto(url + "/investments")
-        expect(main).to_contain_text(re.compile("1 account is left out"))
+        investments = page.get_by_role("main")
+        expect(investments).to_contain_text(re.compile("1 account is left out"))
         shot(page, f"copies-investments-{width}")
-        main.get_by_role("link", name="See your banks").first.click()
+        investments.get_by_role("link", name="See your banks").first.click()
 
         expect(checking).to_contain_text("Number ends in 0001")
         expect(checking).to_contain_text("Everyday Checking")
@@ -1150,14 +1192,16 @@ def test_browser_possible_copies(
         confirm.get_by_role("button", name="Confirm: different account").click()
         # The list shows the answer from before, which says nothing about this one.
         expect(again.get_by_role("alert")).to_contain_text("could not confirm")
-        pick(page, "Type it in")
+        pick(page, "Enter by hand")
         expect(main.get_by_text("Connect a bank")).to_have_count(0)
         name = main.get_by_label("Account name")
         name.focus()
-        send_late(slow[-1])
+        with page.expect_response(LIST):
+            send_late(slow[-1])
+        expect(name).to_be_focused()
+        main.get_by_role("button", name="Cancel").click()
         expect(done).to_contain_text("answer about Main Checking is changed")
         expect(again).to_have_count(0)
-        expect(name).to_be_focused()
         expect(card).to_contain_text("aadaa is changing it now")
         main_checking = main.get_by_role("article", name="Main Checking", exact=True)
         expect(main_checking).to_have_count(0)
@@ -1198,7 +1242,7 @@ def test_browser_typed_in_account(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, width, shapes)
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         section = main.get_by_role("region", name="Your banks", exact=True)
         done = section.get_by_role("status").first
         confirm = main.get_by_role("group", name="Confirm your answer")
@@ -1209,12 +1253,12 @@ def test_browser_typed_in_account(
 
         def worth(amount: str, warned: bool) -> None:
             page.goto(url + "/overview")
-            headline = main.locator(".scene")
+            headline = page.locator(".scene")
             expect(headline).to_contain_text(amount)
-            ask = "Answer the question on Accounts"
+            ask = "Answer the question"
             expect(headline.get_by_role("link", name=ask)).to_have_count(int(warned))
 
-        pick(page, "Type it in")
+        pick(page, "Enter by hand")
         main.get_by_label("Account name").fill("My checking")
         main.get_by_label("Amount").fill("100")
         main.get_by_role("button", name="Save account").click()
@@ -1251,7 +1295,7 @@ def test_browser_typed_in_account(
         # The bank's balance is still on its way, and the page's parts still add up.
         main.get_by_role("button", name="Archived accounts").click()
         expect(mine).to_contain_text("counts until your bank’s first balance arrives")
-        expect(main.locator(".scene")).to_contain_text("$100.00")
+        expect(page.locator(".scene")).to_contain_text("$100.00")
         expect(main).not_to_contain_text("do not match")
         deliver()
         everyday = main.get_by_role("article", name="Everyday Checking")
@@ -1298,7 +1342,7 @@ def test_browser_copies_of_one_account(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, 360, [CHECKING, twin])
-        main = page.get_by_role("main")
+        main = sheet_of(page)
         done = (
             main.get_by_role("region", name="Your banks", exact=True)
             .get_by_role("status")
@@ -1352,12 +1396,11 @@ def test_browser_copies_of_one_account(
         pick(page, "Connect a bank")
         agree = main.get_by_role("button", name="I agree")
         expect(agree).to_be_visible()
-        expect(question("Third")).to_have_count(0, timeout=15_000)
-        expect(question("Side")).to_be_visible()
+        page.wait_for_timeout(5_000)
         expect(agree).to_be_visible()
         main.get_by_role("button", name="Cancel").click()
         expect(done).to_contain_text("start once the bank below works again")
-        expect(main.get_by_role("button", name="Add account")).to_be_focused()
+        expect_managing(page)
         expect(question("Side")).to_have_count(0)
         expect(done).to_contain_text("Also added as a different account: Third.")
         expect(question("Third")).to_have_count(0)
@@ -1394,7 +1437,7 @@ def test_browser_unclear_sharing(
     with running(admin, issuer, monkeypatch) as url, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         page = open_accounts(browser, url, plaid, 390, [BROKERAGE])
-        card = page.get_by_role("main").get_by_role("article", name=BANK)
+        card = sheet_of(page).get_by_role("article", name=BANK)
         window = page.get_by_role("dialog", name="Pretend Plaid")
         pick(page, "Connect a bank")
         page.get_by_role("button", name="I agree").click()

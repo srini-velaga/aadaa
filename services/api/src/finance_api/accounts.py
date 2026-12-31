@@ -434,6 +434,30 @@ def archive(account_id: UUID, access: Access) -> Account:
     return _shown(conn, owner, conn.execute(query).one())[0]
 
 
+@router.post("/accounts/{account_id}/restore", responses=NOT_FOUND | CONFLICT)
+def restore(account_id: UUID, access: Access) -> Account:
+    """Bring an archived account back into current totals.
+
+    It counts again on every day since its first balance, as if it was never archived.
+    Restoring an account that is not archived changes nothing.
+    """
+    conn, owner = access
+    row = _account(conn, owner, account_id, lock=True)
+    [shown] = _shown(conn, owner, row)
+    if shown.archived_at is None:
+        return shown
+    if shown.continued_by is not None:
+        raise HTTPException(409, "Change the answer about its bank account instead")
+    record_activity(conn, owner, Activity.ACCOUNT_RESTORED, account_id)
+    query = (
+        update(AccountRow)
+        .where(AccountRow.owner_id == owner, AccountRow.id == account_id)
+        .values(archived_at=None)
+        .returning(*fields)
+    )
+    return _shown(conn, owner, conn.execute(query).one())[0]
+
+
 @router.post(
     "/accounts/{account_id}/balances",
     status_code=201,

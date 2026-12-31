@@ -632,7 +632,10 @@ export function CsvImport({
               <li>
                 They are in {added.account}. Its balance stays as it is, because
                 you keep that by hand on{" "}
-                <Link href="/accounts" className="font-semibold underline">
+                <Link
+                  href="/overview#accounts"
+                  className="font-semibold underline"
+                >
                   Accounts
                 </Link>
                 .

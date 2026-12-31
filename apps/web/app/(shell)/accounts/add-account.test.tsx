@@ -5,15 +5,8 @@ import { AddByHand, AddChoice } from "./add-account";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
-const choice = (notBank: string | null, onCancel?: () => void) =>
-  renderToStaticMarkup(
-    <AddChoice
-      headingRef={null}
-      notBank={notBank}
-      onPick={vi.fn()}
-      onCancel={onCancel}
-    />,
-  );
+const choice = (notBank: string | null) =>
+  renderToStaticMarkup(<AddChoice notBank={notBank} onPick={vi.fn()} />);
 
 const byHand = (
   way: "file" | "type" | null,
@@ -33,27 +26,25 @@ const byHand = (
   );
 
 it("offers three separate ways, with the bank first", () => {
-  const html = choice(null, vi.fn());
-  const places = ["Connect a bank", "Upload a file", "Type it in"].map((name) =>
-    html.indexOf(name),
+  const html = choice(null);
+  const places = ["Connect a bank", "Upload a file", "Enter by hand"].map(
+    (name) => html.indexOf(name),
   );
   expect(places.every((place) => place > 0)).toBe(true);
   expect(places).toEqual(places.toSorted((a, b) => a - b));
   expect(html).not.toContain('aria-disabled="true"');
-  expect(html).toContain("Cancel");
 });
 
-it("says why no bank can be connected yet, and has nothing to cancel at the start", () => {
+it("says why no bank can be connected yet", () => {
   const html = choice("Not possible until your banks have loaded.");
   expect(html.match(/aria-disabled="true"/g)).toHaveLength(1);
   expect(html).toContain("Not possible until your banks have loaded.");
-  expect(html).not.toContain("Cancel");
 });
 
 it("keeps the ways apart", () => {
   const typing = byHand("type");
   const upload = byHand("file");
-  expect(typing).toContain("Type in an account");
+  expect(typing).toContain("Enter by hand");
   expect(typing).not.toMatch(/Plaid|Connect a bank|file/);
   expect(upload).toContain("Which account is the file from?");
   expect(upload).toContain("Save and choose the file");

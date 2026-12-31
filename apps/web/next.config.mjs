@@ -26,6 +26,14 @@ const config = {
   transpilePackages: ["@finance/api-client"],
   // Vercel sets VERCEL during its builds. This keeps what it was then.
   env: { HIDE_PREVIEWS: process.env.VERCEL ? "yes" : "" },
+  // The accounts are in a sheet on Overview. Old links and bookmarks lead there.
+  redirects: () => [
+    {
+      source: "/accounts",
+      destination: "/overview#accounts",
+      permanent: false,
+    },
+  ],
   headers: () => [
     { source: "/:path*", headers },
     { source: "/api/:path*", headers: otherHeaders },

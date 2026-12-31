@@ -196,7 +196,7 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             for link, address in (
                 ("View November transactions", "/transactions?start=2025-11-01"),
                 ("Net worth change", "/overview"),
-                ("Card rewards", "/accounts"),
+                ("Card rewards", "/overview#accounts"),
             ):
                 recap.get_by_role("link", name=link).focus()
                 page.keyboard.press("Enter")
@@ -268,12 +268,17 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             observe_layout_shifts(tab)
             tab.goto(url + "/overview")
             expect(tab.get_by_role("region", name="Balances")).to_contain_text(
-                "Brokerage"
+                "Brokerage unavailable"
             )
             expect(
                 tab.get_by_role("main").get_by_text("View all alerts")
             ).to_be_visible()
-            expect(tab.get_by_role("region", name="Cash")).to_be_visible()
+            expect(tab.get_by_role("region", name="Accounts")).to_be_visible()
+            recent = tab.get_by_role("region", name="Recent activity")
+            expect(recent).to_be_visible()
+            # The same as on Trends.
+            expect(tab.get_by_role("main")).to_contain_text("Kept$1,516.87")
+            expect(tab.get_by_role("button", name="Add account")).to_have_count(0)
             for name in ("Spending", "Cash flow", "Looking ahead", "Alerts"):
                 expect(tab.get_by_role("region", name=name, exact=True)).to_have_count(
                     0
@@ -288,9 +293,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         headline = balances.locator(".scene")
         expect(headline).to_contain_text("$9,143.32")
         expect(headline.get_by_text("since Dec 31, 2024")).to_be_visible()
-        expect(headline.get_by_text("As of Jan 1, 2026")).to_be_visible()
+        expect(headline).to_contain_text("As of Jan 1, 2026 · 4 of 5 accounts included")
         summary = headline.locator("summary").first
-        expect(summary).to_have_text("Partial: 4 of 5 accounts included")
+        expect(summary).to_have_text("Brokerage unavailable")
         expect(summary).to_be_visible()
         assert summary.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
         facts: list[str | re.Pattern[str]] = [
@@ -326,14 +331,16 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         trend.press("Home")
         trend.press("ArrowRight")
         expect(trend).to_have_attribute("aria-valuetext", re.compile("Feb 2025"))
-        expect(headline.locator("h2")).to_have_text("Net worth")
+        expect(headline.locator("h2")).to_have_text("Known net worth")
         expect(headline.locator("[data-part=picked]")).to_contain_text("Feb 2025")
         trend.press("Escape")
         period = main.get_by_role("group", name="Period", exact=True)
+        # In December the year to date is the whole year.
+        expect(period.get_by_role("button")).to_have_count(3)
         for name, since in (
             ("1M", "Nov 30, 2025"),
             ("3M", "Sep 30, 2025"),
-            ("YTD", "Dec 31, 2024"),
+            ("1Y", "Dec 31, 2024"),
         ):
             period.get_by_role("button", name=name).press("Enter")
             expect(headline).to_contain_text(f"since {since}")
@@ -426,7 +433,8 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             )
         page.goto(url + "/overview")
         expect(headline).to_contain_text("$9,143.32")
-        retry = main.get_by_role("button", name="Try again: Questions to review")
+        # The questions come from the report of the month.
+        retry = main.get_by_role("button", name="Try again: This month")
         expect(retry).to_be_visible()
         again = main.get_by_role("button", name="Try again: Alerts")
         expect(again).to_be_visible()
@@ -455,7 +463,8 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         update(3, (None, None, None, None))
         expect(headline).to_contain_text("Unavailable")
         expect(headline).not_to_contain_text("$0.00")
-        expect(summary).to_have_text("Partial: 0 of 5 accounts included")
+        expect(headline).to_contain_text("0 of 5 accounts included")
+        expect(summary).to_have_text("5 accounts are not included")
         summary.press("Enter")
         expect(headline.get_by_text("5 accounts have no known balance")).to_be_visible()
 
@@ -466,7 +475,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(alerts.filter(has_text="Net worth could not be loaded.")).to_be_visible()
         expect(balances).to_have_count(0)
         expect(
-            alerts.filter(has_text="Questions to review could not be loaded.")
+            alerts.filter(has_text="This month could not be loaded.")
         ).to_be_visible()
         expect(main.locator("time")).to_have_count(0)
         expect(main).not_to_contain_text("$")
@@ -545,7 +554,7 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
         expect(quarter).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         quarter.press("Enter")
-        main = page.get_by_role("main")
+        main = page.get_by_role("dialog", name="Accounts")
         line = main.get_by_role("button", name="About $149 earned in 2025, $95 fee")
         expect(line).to_have_attribute("aria-expanded", "true")
         wholesale = main.get_by_text("Wholesale clubs", exact=True).locator("..")
@@ -570,8 +579,10 @@ def test_demo_alerts(demo: Engine) -> None:  # noqa: F811
         remove = main.get_by_role("button", name="Remove Gas, 5%")
         expect(remove).to_be_visible()
         expect(line).to_be_visible()
-        page.reload()
-        expect(form).to_be_visible()
-        expect(remove).to_have_count(0)
         assert not writes
+        # What was tried here is gone with the page.
+        page.reload()
+        line.click()
+        expect(wholesale).to_be_visible()
+        expect(remove).to_have_count(0)
         browser.close()

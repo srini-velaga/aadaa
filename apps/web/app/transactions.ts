@@ -7,7 +7,9 @@ import type {
   LoadTransactionsResult,
   TransactionQuery,
   TransactionAccountOption,
+  TransactionRecord,
 } from "./components/transactions/transactions.types";
+import { EMPTY_TRANSACTION_FILTERS } from "./components/transactions/transactions.filters";
 
 function demoClient() {
   // Anyone can call these actions, on the private website too. See read.ts.
@@ -43,4 +45,13 @@ export async function loadTransactions(
       ...requestOptions(),
     }),
   );
+}
+
+/** The first page, which starts with the newest ones. */
+export async function loadRecent(): Promise<TransactionRecord[] | null> {
+  const answer = await loadTransactions({
+    filters: EMPTY_TRANSACTION_FILTERS,
+    cursor: null,
+  });
+  return answer.ok ? answer.page.items.slice(0, 10) : null;
 }

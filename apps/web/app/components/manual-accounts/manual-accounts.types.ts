@@ -32,6 +32,8 @@ export interface ManualAccountRecord {
   continuedBy?: string;
   /** An archived account that counts until that bank's account has a balance. */
   stillCounts?: boolean;
+  /** An archived account of a bank that aadaa reads again through a new connection. */
+  mayBeTwice?: boolean;
   historyFailed?: boolean;
   /** Bank transactions that could not be saved, so its history is partial. */
   unsavedTransactions?: number;
@@ -120,4 +122,10 @@ export interface ManualAccountCallbacks {
   onArchiveAccount: (
     input: ArchiveManualAccountInput,
   ) => Promise<ManualAccountActionResult>;
+  /** Left out where an archived account stays archived. */
+  onRestoreAccount?: (
+    input: ArchiveManualAccountInput,
+  ) => Promise<ManualAccountActionResult>;
+  /** Before a link to what the account will hold. Left out where nobody knows. */
+  onOpenForecast?: (id: string) => void;
 }

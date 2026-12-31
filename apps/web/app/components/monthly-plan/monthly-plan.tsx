@@ -182,7 +182,11 @@ function Figures({
             ))}
           </ul>
           {plan.missing.includes("bank_news") && (
-            <Link href="/accounts" prefetch={false} className={linkClass}>
+            <Link
+              href="/overview#accounts"
+              prefetch={false}
+              className={linkClass}
+            >
               Open Accounts
             </Link>
           )}

@@ -95,15 +95,18 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         overview = browser.new_page(viewport={"width": 360, "height": 800})
         overview.emulate_media(reduced_motion="reduce")
         overview.goto(url + "/overview")
-        groups = overview.get_by_role("main")
-        row = groups.get_by_role("button", name=re.compile(r"^Brokerage\b"))
-        expect(row).to_have_count(1)
-        expect(row).to_have_attribute("aria-expanded", "false")
+        tile = overview.get_by_role("region", name="Accounts", exact=True)
+        row = tile.get_by_role("link", name=re.compile(r"^Brokerage\b"))
         expect(row).to_contain_text("$19,286.20")
-        expect(groups.get_by_text("What you have")).to_have_count(0)
-        expect(groups.locator(".hills-birds path")).to_have_count(2)
-        inline = groups.get_by_role("region", name="Brokerage", exact=True)
-        expect(inline).to_have_count(0)
+        # With one of them, the row already leads to everything.
+        expect(tile.get_by_role("link", name="All investments")).to_have_count(0)
+        # The row leads to the account's own view, and Back to the row.
+        row.press("Enter")
+        expect(overview).to_have_url(f"{url}/investments?account_id={BROKERAGE}")
+        there = overview.get_by_role("region", name="Brokerage", exact=True)
+        expect(there).to_contain_text("Brokerage value$19,286.20")
+        overview.go_back()
+        expect(row).to_be_focused()
 
         with demo.begin() as conn:
             conn.exec_driver_sql("REVOKE SELECT ON holdings FROM finance_demo_reader")
@@ -113,26 +116,9 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
                 "button", name="Try again: Holdings for Brokerage"
             )
             expect(retry).to_be_visible()
-            row.press("Enter")
-            expect(row).to_be_focused()
-            again = inline.get_by_role(
-                "button", name="Try again: Holdings for Brokerage"
-            )
-            expect(again).to_be_visible()
-            expect(row).to_contain_text("$19,286.20")
         finally:
             with demo.begin() as conn:
                 conn.exec_driver_sql("GRANT SELECT ON holdings TO finance_demo_reader")
-        again.press("Enter")
-        expect(inline.get_by_role("list")).to_contain_text("Private note")
-        expect(inline).to_contain_text("Unpriced")
-        expect(inline).to_contain_text(f"{percent}%")
-        expect(inline.get_by_role("slider")).to_have_count(0)
-        assert_fits(overview, "expanded brokerage")
-        overview.set_viewport_size({"width": 1440, "height": 900})
-        assert_fits(overview, "desktop brokerage")
-        row.press("Space")
-        expect(inline).to_have_count(0)
         retry.press("Enter")
         expect(fund).to_be_visible()
         expect(priced).to_contain_text(f"{percent}%")

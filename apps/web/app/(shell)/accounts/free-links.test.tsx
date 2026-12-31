@@ -37,7 +37,7 @@ it("has none left at the limit, and also if it was lowered", () => {
 
 it("never sends anybody to connect a bank again without a link", () => {
   expect(connectAsNew({ used: 3, limit: 3 })).toMatch(
-    /no free bank link left.*Archive them before you upload a file or type/,
+    /no free bank link left.*Archive them before you upload a file or enter the account by hand/,
   );
   for (const links of [null, { used: 2, limit: 3 }])
     expect(connectAsNew(links)).toMatch(

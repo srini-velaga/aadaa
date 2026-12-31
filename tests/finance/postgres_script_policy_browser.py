@@ -31,7 +31,7 @@ PAGES = {
     "/overview/recurring": "Recurring payments",
     "/transactions": "Transactions",
     "/transactions/import": None,
-    "/accounts": "Accounts",
+    "/accounts": "Overview",
     "/investments": "Investments",
     "/settings": "Settings",
 }

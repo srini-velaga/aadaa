@@ -86,6 +86,7 @@ EXPECTED: dict[str, set[Activity] | str] = {
     "POST /v1/accounts": {Activity.ACCOUNT_ADDED},
     "PATCH /v1/accounts/{account_id}": {Activity.ACCOUNT_RENAMED},
     "POST /v1/accounts/{account_id}/archive": {Activity.ACCOUNT_ARCHIVED},
+    "POST /v1/accounts/{account_id}/restore": {Activity.ACCOUNT_RESTORED},
     "POST /v1/accounts/{account_id}/balances": {Activity.BALANCE_ADDED},
     "POST /v1/imports/preview": {Activity.FILE_UPLOADED},
     "POST /v1/imports/{import_id}/confirm": {Activity.IMPORT_CONFIRMED},
@@ -626,6 +627,8 @@ def own_accounts(person: Person) -> str:
     person.once("DELETE", f"/v1/imports/{upload_id}", 204, None, undone, upload_id)
     archived = Activity.ACCOUNT_ARCHIVED
     person.once("POST", f"{url}/archive", 200, None, archived, account_id)
+    restored = Activity.ACCOUNT_RESTORED
+    person.once("POST", f"{url}/restore", 200, None, restored, account_id)
     return account_id
 
 

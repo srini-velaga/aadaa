@@ -36,9 +36,12 @@ function Loaded({ source, loadAccounts, accounts }: ReturnType<typeof load>) {
     return (
       <div className="grid grid-cols-1 gap-4 wrap-anywhere">
         <EmptyState icon={FileUp} title="No account to import into">
-          A file goes into an account that you keep by hand. Add one on{" "}
-          <Link href="/accounts" className="font-semibold text-ink underline">
-            Accounts
+          A file goes into an account that you keep by hand.{" "}
+          <Link
+            href="/overview#add-account"
+            className="font-semibold text-ink underline"
+          >
+            Add an account
           </Link>
           , then come back. Accounts from a bank get their transactions from the
           bank.

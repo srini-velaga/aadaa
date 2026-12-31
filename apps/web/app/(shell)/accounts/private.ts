@@ -115,8 +115,8 @@ export function privateSource(session: Session, update: Update) {
   // overlapped one is not shown as current.
   const saves = new Map<string, number>();
   const countSave = (id: string) => saves.set(id, (saves.get(id) ?? 0) + 1);
-  // What was archived on this page, so that an older read does not open it again.
-  const archived = new Map<string, string | null>();
+  // What was archived and restored on this page, so that an older read does not undo it.
+  const moved = new Map<string, { archivedAt: string | null }>();
   function checkSession() {
     if (!ownerSession || ownerSession !== session.getSnapshot().sessionId)
       throw new DOMException("Session changed", "AbortError");
@@ -302,18 +302,35 @@ export function privateSource(session: Session, update: Update) {
         );
         if (!result.data) return rejected(result);
         const saved = details(result.data);
-        archived.set(accountId, saved.archivedAt);
+        moved.set(accountId, { archivedAt: saved.archivedAt });
         updateAccount(accountId, saved);
         return {
           ok: true,
           message: `${saved.name} archived. History is retained.`,
         };
       }),
+    onRestoreAccount: ({ accountId }) =>
+      save(async () => {
+        const result = await session.call((api, options) =>
+          api.POST("/v1/accounts/{account_id}/restore", {
+            ...options,
+            params: params(accountId),
+          }),
+        );
+        if (!result.data) return rejected(result);
+        const saved = details(result.data);
+        moved.set(accountId, { archivedAt: saved.archivedAt });
+        updateAccount(accountId, saved);
+        return {
+          ok: true,
+          message: `${saved.name} is back. Its last balance counts again.`,
+        };
+      }),
   };
   return {
     ...actions,
     async loadAccounts() {
-      const known = new Set(archived.keys());
+      const before = new Map(moved);
       const accounts = await list();
       if (!accounts) return null;
       const rows = await Promise.all(
@@ -334,11 +351,12 @@ export function privateSource(session: Session, update: Update) {
             return { ...details(account), ...balances };
           }),
       );
-      return rows.map((row) =>
-        archived.has(row.id) && !known.has(row.id)
-          ? { ...row, archivedAt: archived.get(row.id) ?? row.archivedAt }
-          : row,
-      );
+      return rows.map((row) => {
+        const since = moved.get(row.id);
+        return since && since !== before.get(row.id)
+          ? { ...row, ...since }
+          : row;
+      });
     },
     async onRetryHistory(id: string) {
       const before = saves.get(id);

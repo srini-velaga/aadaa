@@ -1,10 +1,17 @@
 "use client";
 
-import { ArrowLeft, Landmark, PencilLine, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  ChevronRight,
+  Landmark,
+  PencilLine,
+  Upload,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useRef, useState, type Ref } from "react";
+import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import type { Way } from "../../components/accounts/sheet-state";
 import { startWith } from "../../components/csv-import/start-with";
 import { CreateManualAccountForm } from "../../components/manual-accounts/create-manual-account-form";
 import type {
@@ -18,113 +25,90 @@ import {
   LABEL_CLASS,
   PRIMARY_BUTTON_CLASS,
   SECONDARY_BUTTON_CLASS,
-  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
 
 const IMPORT = "/transactions/import";
-
-export type Way = "file" | "type" | "bank";
 
 const WAYS = [
   {
     way: "bank",
     icon: Landmark,
     name: "Connect a bank",
-    text: "Sign in to your bank through Plaid. Balances and transactions then update by themselves.",
+    text: "Balances and transactions update automatically.",
   },
   {
     way: "file",
     icon: Upload,
     name: "Upload a file",
-    text: "Add transactions from a CSV file that you downloaded from your bank.",
+    text: "Import transactions from a bank’s CSV file.",
   },
   {
     way: "type",
     icon: PencilLine,
-    name: "Type it in",
-    text: "Enter a name and a balance, and update it yourself. Good for cash, a loan or a home.",
+    name: "Enter by hand",
+    text: "Track cash, a loan or a home yourself.",
   },
 ] as const;
 
 /** The question that comes before each way to add an account. */
 export function AddChoice({
-  headingRef,
   notBank,
   onPick,
-  onCancel,
-  onFocus,
 }: {
-  headingRef: Ref<HTMLHeadingElement>;
   /** Why no bank can be connected right now. */
   notBank: string | null;
   onPick: (way: Way) => void;
-  /** Left out on a page that has nothing else to show. */
-  onCancel?: () => void;
-  /** Once someone is about to answer. */
-  onFocus?: () => void;
 }) {
   const id = useId();
   return (
-    <section
-      aria-labelledby={id}
-      onFocus={onFocus}
-      className={`${TILE_CLASS} min-w-0`}
+    <ul
+      aria-label="Ways to add an account"
+      className="grid grid-cols-1 gap-2.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2
-          id={id}
-          ref={headingRef}
-          tabIndex={-1}
-          className="w-fit rounded-lg text-xl font-bold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
-        >
-          How do you want to add an account?
-        </h2>
-        {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className={SECONDARY_BUTTON_CLASS}
-          >
-            Cancel
-          </button>
-        )}
-      </div>
-      <ul className="mt-4 grid grid-cols-1 gap-2.5 md:grid-cols-3 md:gap-3.5">
-        {WAYS.map(({ way, icon: Icon, name, text }) => {
-          const reason = way === "bank" ? notBank : null;
-          return (
-            <li key={way} className="min-w-0">
-              <button
-                type="button"
-                aria-labelledby={`${id}-${way}`}
-                aria-describedby={`${id}-${way}-text`}
-                aria-disabled={reason ? true : undefined}
-                onClick={() => !reason && onPick(way)}
-                className="flex h-full w-full cursor-pointer items-start gap-3.5 rounded-2xl bg-page p-4 text-left wrap-anywhere transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-disabled:cursor-not-allowed aria-disabled:hover:bg-page md:flex-col md:p-5"
-              >
-                <span aria-hidden="true" className={ICON_CLASS}>
+      {WAYS.map(({ way, icon: Icon, name, text }) => {
+        const reason = way === "bank" ? notBank : null;
+        return (
+          <li key={way} className="@container min-w-0">
+            <button
+              type="button"
+              aria-labelledby={`${id}-${way}`}
+              aria-describedby={`${id}-${way}-text`}
+              aria-disabled={reason ? true : undefined}
+              onClick={() => !reason && onPick(way)}
+              className="flex w-full cursor-pointer items-center gap-3.5 rounded-3xl bg-white p-4 text-left wrap-anywhere transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-disabled:cursor-not-allowed aria-disabled:hover:bg-white"
+            >
+              {/* At very large text the words need the room. */}
+              <span aria-hidden="true" className="@max-[13rem]:hidden">
+                <span className={ICON_CLASS}>
                   <Icon size={20} />
                 </span>
-                <span className="block min-w-0">
-                  <span
-                    id={`${id}-${way}`}
-                    className="block text-lg leading-7 font-bold"
-                  >
-                    {name}
-                  </span>
-                  <span
-                    id={`${id}-${way}-text`}
-                    className="mt-0.5 block text-sm leading-6 text-muted"
-                  >
-                    {reason ?? text}
-                  </span>
+              </span>
+              <span className="block min-w-0 grow">
+                <span
+                  id={`${id}-${way}`}
+                  className="block text-lg leading-7 font-bold"
+                >
+                  {name}
                 </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+                <span
+                  id={`${id}-${way}-text`}
+                  className="block text-sm leading-6 text-muted"
+                >
+                  {reason ?? text}
+                </span>
+              </span>
+              {!reason && (
+                <ChevronRight
+                  size={18}
+                  aria-hidden
+                  className="shrink-0 text-muted @max-[13rem]:hidden"
+                />
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -202,7 +186,7 @@ export function AddByHand({
     <CreateManualAccountForm
       open={way !== null}
       back={opening ? null : <BackToWays locked={saving} onBack={onBack} />}
-      title={forFile ? "Upload a file" : "Type in an account"}
+      title={forFile ? "Upload a file" : "Enter by hand"}
       intro={
         existing
           ? "The file adds transactions to this account. It does not change the balance."

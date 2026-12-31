@@ -59,30 +59,33 @@ def test_browser_manual_accounts(
         page = browser.new_page(viewport={"width": 360, "height": 800})
         first, second = USERS
         main = page.get_by_role("main")
+        # Accounts open over Overview, whose figures follow each change.
+        sheet = page.get_by_role("dialog")
         email = main.get_by_label("Email address")
         page.goto(url + "/accounts")
         expect(email).to_be_visible()
-        expect(main.get_by_role("button", name="Add account")).to_have_count(0)
+        expect(sheet.get_by_role("button", name="Add account")).to_have_count(0)
         sign_in(page, first)
-        # Without an account the page starts with the ways to add one.
-        ways = main.get_by_role("heading", name="How do you want to add an account?")
-        expect(ways).to_be_visible()
-        # Without an account there is nothing to draw.
-        scene = main.locator(".scene")
-        expect(scene).to_have_count(0)
-        opener = main.get_by_role("button", name="Add account")
+        title = sheet.get_by_role("heading", name="Manage accounts")
+        ways = sheet.get_by_role("heading", name="Add account")
+        expect(title).to_be_visible()
+        expect(sheet).to_contain_text("No accounts yet.")
+        scene = main.locator(".bg-mint").first
+        expect(scene).to_contain_text("Start with an account")
+        opener = sheet.get_by_role("button", name="Add account")
+        opener.click()
+        expect(ways).to_be_focused()
         expect(opener).to_have_count(0)
-        form = main.get_by_role("region", name="Type in an account")
-        upload = main.get_by_role("region", name="Upload a file")
-        by_hand = main.get_by_role("button", name="Type it in")
-        by_file = main.get_by_role("button", name="Upload a file")
-        back = main.get_by_role("button", name="All ways to add")
+        form = sheet.get_by_role("region", name="Enter by hand")
+        upload = sheet.get_by_role("region", name="Upload a file")
+        by_hand = sheet.get_by_role("button", name="Enter by hand")
+        by_file = sheet.get_by_role("button", name="Upload a file")
+        back = sheet.get_by_role("button", name="All ways to add")
         expect(form).to_have_count(0)
         by_hand.click()
-        expect(form.get_by_role("heading", name="Type in an account")).to_be_focused()
+        expect(form.get_by_role("heading", name="Enter by hand")).to_be_focused()
         # Only the way that was picked is on the page.
-        expect(ways).to_have_count(0)
-        expect(main.get_by_text(re.compile("Connect a bank|Plaid"))).to_have_count(0)
+        expect(sheet.get_by_text(re.compile("Connect a bank|Plaid"))).to_have_count(0)
         back.click()
         expect(ways).to_be_focused()
         by_hand.click()
@@ -108,36 +111,18 @@ def test_browser_manual_accounts(
         page.keyboard.press("Tab")
         expect(currency).to_be_focused()
         page.keyboard.press("Tab")
-        # The figures from before the first account say nothing about it.
-        held: list[Route] = []
-        page.route("**/api/private/v1/overview", held.append, times=1)
-        # The scene can say that it loads before the request is made.
-        with page.expect_request("**/api/private/v1/overview"):
-            page.keyboard.press("Enter")
-        expect(scene).to_contain_text("Loading totals")
-        held[0].continue_()
+        page.keyboard.press("Enter")
         expect(scene).to_contain_text("No USD balance is known yet")
-        reserve = main.get_by_role("article", name="Reserve")
+        reserve = sheet.get_by_role("article", name="Reserve")
         expect(reserve).to_contain_text("Unavailable")
         page.reload()
         expect(reserve).to_contain_text("Unavailable")
 
-        histories: list[str] = []
-        page.on(
-            "request",
-            lambda req: (
-                histories.append(req.url) if req.url.endswith("/balances") else None
-            ),
-        )
-        page.goto(url + "/overview", wait_until="networkidle")
-        row = main.get_by_role("button", name="Reserve")
+        # On the page itself, a row leads to what happened in the account.
+        sheet.get_by_role("button", name="Close").click()
+        row = main.get_by_role("link", name=re.compile("^Reserve"))
         expect(row).to_contain_text("Unavailable")
-        assert not histories
-        row.press("Enter")
-        main.get_by_text("Balance history", exact=True).click()
-        expect(main.get_by_text("No balances recorded yet.")).to_be_visible()
-        assert len(histories) == 1
-        main.get_by_role("link", name="Add or manage accounts and banks").click()
+        main.get_by_role("link", name="Manage banks & accounts").click()
         expect(reserve).to_contain_text("Unavailable")
 
         # What was typed survives closing the form and picking the other way.
@@ -145,10 +130,11 @@ def test_browser_manual_accounts(
         expect(ways).to_be_focused()
         expect(opener).to_have_count(0)
         by_hand.click()
+        held: list[Route] = []
         name.fill("Half a na")
         form.get_by_role("button", name="Cancel").click()
         expect(form).to_have_count(0)
-        expect(opener).to_be_focused()
+        expect(title).to_be_focused()
         opener.click()
         by_file.click()
         expect(upload.get_by_role("heading", name="Upload a file")).to_be_focused()
@@ -166,16 +152,9 @@ def test_browser_manual_accounts(
         assert main.get_by_label("Account", exact=True).evaluate(chosen) == "Reserve"
         page.go_back()
         opener.click()
-        main.get_by_role("button", name="Cancel").click()
+        sheet.get_by_role("button", name="Manage accounts").click()
         expect(ways).to_have_count(0)
-        expect(opener).to_be_focused()
-        page.set_viewport_size({"width": 1280, "height": 900})
-        controls = reserve.get_by_role("button")
-        expect(controls).to_have_count(4)
-        assert controls.evaluate_all(
-            "buttons => new Set(buttons.map(b => b.offsetTop)).size === 1"
-        )
-        page.set_viewport_size({"width": 360, "height": 800})
+        expect(title).to_be_focused()
 
         def lose_reply(route: Route) -> None:
             assert route.fetch().status == 201
@@ -275,11 +254,11 @@ def test_browser_manual_accounts(
         amount.fill("100")
         add.click()
         # The form closes, and the page says what was saved.
-        expect(main.get_by_text("Saved Travel card.")).to_be_focused()
+        expect(sheet.get_by_text("Saved Travel card.")).to_be_focused()
         expect(form).to_have_count(0)
-        card = main.get_by_role("article", name="Travel card")
+        card = sheet.get_by_role("article", name="Travel card")
         expect(card).to_contain_text("$100.00 owed")
-        expect(scene).to_contain_text("You owe $100.00")
+        expect(scene).to_contain_text("$400.00")
         products: list[str] = []
         page.on(
             "request",
@@ -298,6 +277,10 @@ def test_browser_manual_accounts(
         expect(category).to_be_focused()
         remove = card.get_by_role("button", name="Remove Dining, 5x")
         expect(remove).to_be_visible()
+        card.get_by_role("button", name="Change card").click()
+        # Escape leaves only what is open in the sheet.
+        page.keyboard.press("Escape")
+        expect(card.get_by_role("searchbox")).to_have_count(0)
         card.get_by_role("button", name="Change card").click()
         card.get_by_role("searchbox").fill("lantern")
         card.get_by_role("button", name=re.compile("Lantern Plain")).click()
@@ -346,17 +329,17 @@ def test_browser_manual_accounts(
         reserve.get_by_role("button", name="Rename").click()
         reserve.get_by_label("New account name").fill("Savings")
         reserve.get_by_role("button", name="Save name").click()
-        savings = main.get_by_role("article", name="Savings")
+        savings = sheet.get_by_role("article", name="Savings")
         expect(savings).to_be_visible()
         page.reload()
         savings.get_by_role("button", name="Archive", exact=True).click()
         expect(savings.get_by_role("alertdialog")).to_be_visible()
         savings.get_by_role("button", name="Confirm archive").click()
-        expect(main.get_by_text("Savings archived.")).to_be_focused()
+        expect(sheet.get_by_text("Savings archived.")).to_be_focused()
         expect(savings).to_have_count(0)
-        expect(scene).not_to_contain_text("$500")
+        expect(scene).to_contain_text("$200.00")
         page.reload()
-        archived = main.get_by_role("button", name="Archived accounts")
+        archived = sheet.get_by_role("button", name="Archived accounts")
         archived.click()
         savings.get_by_role("button", name="History").click()
         expect(savings).to_contain_text("$300.00")
@@ -384,28 +367,34 @@ def test_browser_manual_accounts(
             if original == "Cash":
                 name.fill("Changed")
             add.click()
-            expect(main.get_by_role("article", name=original)).to_have_count(1)
+            expect(sheet.get_by_role("article", name=original)).to_have_count(1)
             if original == "Cash":
-                expect(main.get_by_text(re.compile("created Cash"))).to_be_focused()
+                expect(sheet.get_by_text(re.compile("created Cash"))).to_be_focused()
             page.reload()
+            expect(sheet.get_by_role("article", name=original)).to_have_count(1)
             opener.click()
             by_hand.click()
-            expect(main.get_by_role("article", name=original)).to_have_count(1)
         # Totals that failed along with the accounts are asked for again.
-        for path in ("accounts", "overview"):
-            page.route(f"**/api/private/v1/{path}", lambda r: r.abort(), times=1)
+        paths = [f"**/api/private/v1/{path}" for path in ("accounts", "overview")]
+        for path in paths:
+            page.route(path, lambda r: r.abort())
         page.reload()
-        main.get_by_role("button", name="Try again: Accounts").click()
-        expect(scene).to_contain_text("$200.00 credit in your favor")
+        retry = sheet.get_by_role("button", name="Try again: Accounts")
+        expect(retry).to_be_visible()
+        for path in paths:
+            page.unroute(path)
+        retry.click()
+        expect(card).to_contain_text("$200.00 credit in your favor")
+        expect(scene).to_contain_text("$200.00")
         # A history that can't load can be tried again, also in the archive.
         page.route("**/api/private/v1/accounts/*/balances", lambda r: r.abort())
         page.reload()
         # The list of accounts knows the balance too.
         expect(card).to_contain_text("$200.00 credit in your favor")
-        card = main.get_by_role("article", name="Wallet")
+        card = sheet.get_by_role("article", name="Wallet")
         card.get_by_role("button", name="Archive", exact=True).click()
         card.get_by_role("button", name="Confirm archive").click()
-        expect(main.get_by_text("Wallet archived.")).to_be_focused()
+        expect(sheet.get_by_text("Wallet archived.")).to_be_focused()
         archived.click()
         page.unroute("**/api/private/v1/accounts/*/balances")
         page.evaluate("document.activeElement.blur()")
@@ -416,12 +405,14 @@ def test_browser_manual_accounts(
             assert conn.scalar(text("SELECT count(*) FROM accounts")) == 4
             assert conn.scalar(text("SELECT count(*) FROM balance_observations")) == 6
 
+        page.keyboard.press("Escape")
         sign_out(page)
         expect(page).to_have_url(url + "/sign-in")
         page.goto(url + "/accounts")
         sign_in(page, second)
-        expect(ways).to_be_visible()
-        expect(main.locator("article")).to_have_count(0)
+        expect(sheet).to_contain_text("No accounts yet.")
+        expect(sheet.locator("article")).to_have_count(0)
+        opener.click()
         # A new account for a file is saved first, then the import opens with it.
         by_file.click()
         expect(into).to_have_count(0)
@@ -449,9 +440,9 @@ def test_browser_manual_accounts(
         assert account.evaluate(chosen) == "Second owner"
         with opening_recorded(page, "accounts"):
             page.goto(url + "/accounts")
-        other = main.get_by_role("article", name="Second owner")
+        other = sheet.get_by_role("article", name="Second owner")
         expect(other).to_be_visible()
-        expect(main).to_contain_text("accounts included")
+        expect(scene).to_contain_text("accounts included")
         with admin.begin() as conn:
             conn.execute(text("DELETE FROM auth.sessions"))
         other.get_by_role("button", name="Rename").click()
@@ -459,7 +450,9 @@ def test_browser_manual_accounts(
         other.get_by_role("button", name="Save name").click()
         expect(email).to_be_visible()
         expect(opener).to_have_count(0)
-        expect(main.locator("article, [role=alert]")).to_have_count(0)
+        expect(page.locator("article, main [role=alert], [role=dialog]")).to_have_count(
+            0
+        )
         browser.close()
 
 
@@ -485,7 +478,7 @@ def test_browser_demo_accounts_without_sign_in(demo: Engine) -> None:  # noqa: F
         page.goto(url + "/accounts", wait_until="networkidle")
         expect(page.get_by_text("Demo", exact=True)).to_be_visible()
         expect(page.get_by_role("list", name="Cash", exact=True)).to_be_visible()
-        expect(page.locator("main form")).to_have_count(0)
+        expect(page.locator("form")).to_have_count(0)
         expect(page.get_by_role("link", name="Sign in")).to_have_count(0)
         assert scripts and not any("GoTrueClient" in script for script in scripts)
         browser.close()

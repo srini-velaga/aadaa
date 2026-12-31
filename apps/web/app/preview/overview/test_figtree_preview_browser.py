@@ -22,7 +22,7 @@ def test_late_font_and_names(page: Page, gates: dict[str, Event]) -> None:  # no
     expect(scene.get_by_text("Accounts: Synthetic savings")).to_have_count(0)
     gates["accounts"].set()
     expect(scene.get_by_text("Accounts: Synthetic savings")).to_be_visible()
-    tile = page.get_by_role("region", name="Cash", exact=True)
+    tile = page.get_by_role("region", name="Accounts", exact=True)
     expect(tile).to_contain_text("Synthetic savings")
     height = tile.evaluate("e => e.offsetHeight")
     assert fonts
