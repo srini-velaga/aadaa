@@ -112,6 +112,11 @@ def summary(page: Page, text: str) -> None:
     expect(results.get_by_role("status").first).to_have_text(text)
 
 
+def choose(page: Page, category: str) -> None:
+    window = page.get_by_role("dialog")
+    window.get_by_role("option", name=category, exact=True).click()
+
+
 def rows(page: Page | Locator) -> Locator:
     return page.locator("button[data-transaction-id]")
 
@@ -234,7 +239,9 @@ def test_keyboard_edits_a_category_and_returns_to_the_row(page: Page) -> None:
     save = dialog.get_by_role("button", name="Save category")
     expect(save).to_be_focused()
     page.keyboard.press("Enter")
-    expect(dialog.locator("form").get_by_role("status")).to_have_text("Category saved.")
+    expect(dialog.locator("form").get_by_role("status")).to_have_text(
+        "Willow Street Cafe moved to Travel."
+    )
     expect(save).to_be_focused()
     expect(dialog.get_by_role("definition").filter(has_text="Dining")).to_be_visible()
     page.keyboard.press("Escape")
@@ -278,7 +285,7 @@ def test_failed_save_keeps_the_choice_and_can_be_retried(page: Page) -> None:
     expect(page.get_by_label("Your category")).to_have_value("travel")
     page.get_by_role("button", name="Save category").click()
     expect(page.locator("dialog form").get_by_role("status")).to_have_text(
-        "Category saved."
+        "Willow Street Cafe moved to Travel."
     )
 
 
@@ -292,7 +299,9 @@ def test_a_save_with_a_lost_response_can_be_undone(page: Page) -> None:
     expect(dialog.get_by_role("alert")).to_contain_text("could not confirm")
     page.get_by_label("Your category").select_option("")
     page.get_by_role("button", name="Save category").click()
-    expect(dialog.locator("form").get_by_role("status")).to_have_text("Category saved.")
+    expect(dialog.locator("form").get_by_role("status")).to_have_text(
+        "Willow Street Cafe is in Dining."
+    )
     page.keyboard.press("Escape")
     expect(dialog).to_have_count(0)
     # The source had kept the first save. Undoing it must have reached the source.
@@ -401,7 +410,9 @@ def test_review_keeps_a_change_saved_after_the_failed_one(page: Page) -> None:
     expect(dialog.get_by_role("alert")).to_be_visible()
     page.get_by_label("Your category").select_option("travel")
     page.get_by_role("button", name="Save category").click()
-    expect(dialog.locator("form").get_by_role("status")).to_have_text("Category saved.")
+    expect(dialog.locator("form").get_by_role("status")).to_have_text(
+        "Willow Street Cafe moved to Travel."
+    )
     page.keyboard.press("Escape")
     page.get_by_role("searchbox", name="Search").fill("cedar")
     summary(page, "Showing all 5 transactions.")
@@ -414,7 +425,7 @@ def test_a_new_choice_is_not_described_as_saved(page: Page) -> None:
     status = page.locator("dialog form").get_by_role("status")
     page.get_by_label("Your category").select_option("travel")
     page.get_by_role("button", name="Save category").click()
-    expect(status).to_have_text("Category saved.")
+    expect(status).to_have_text("Willow Street Cafe moved to Travel.")
     page.get_by_label("Your category").select_option("housing")
     expect(status).to_have_text("")
 
@@ -443,7 +454,7 @@ def test_only_a_press_on_the_backdrop_closes_the_dialog(page: Page) -> None:
 def test_closing_after_the_list_was_replaced_focuses_the_results(page: Page) -> None:
     page.get_by_role("searchbox", name="Search").fill("cedar")
     rows(page).first.click()
-    summary_text = page.locator("p[role=status]").first
+    summary_text = page.locator("p[role=status]").filter(has_text="Showing")
     expect(summary_text).to_have_text("Showing all 5 transactions.")
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
@@ -638,3 +649,89 @@ def test_mobile_layout_filters_and_focus_order(page: Page) -> None:
             ".map((el) => el.scrollWidth - el.clientWidth)"
         )
         assert overflow == [0, 0], f"{width}px: {overflow}"
+
+
+@pytest.mark.parametrize("width", [1280, 360])
+def test_a_category_from_the_list_can_be_undone(page: Page, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 780})
+    first = rows(page).first
+    row = page.get_by_role("row").filter(has_text="Willow Street Cafe").first
+    change = row.get_by_role("button", name="Change category")
+    undo = page.get_by_role("button", name="Undo", exact=True)
+    dismiss = page.get_by_role("button", name="Dismiss", exact=True)
+    news = page.get_by_role("status").filter(has_text="Willow Street Cafe")
+
+    def move(category: str) -> None:
+        change.press("Enter")
+        choose(page, category)
+        expect(page.get_by_role("dialog")).to_have_count(0)
+
+    move("Travel")
+    # It is announced once, stands below its row, and the focus stays on the row.
+    expect(news).to_have_text("Willow Street Cafe moved to Travel.")
+    expect(change).to_be_focused()
+    above, below = first.bounding_box(), undo.bounding_box()
+    assert above and below and 0 < below["y"] - above["y"] < 160
+    assert below["height"] >= 44
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    undo.press("Enter")
+    expect(row).to_contain_text("Dining")
+    expect(news).to_have_text("Willow Street Cafe moved back to Dining.")
+    expect(undo).to_have_count(0)
+    expect(first).to_be_focused()
+
+    # Without the message, the category can still be changed back as before.
+    move("Travel")
+    dismiss.press("Enter")
+    expect(undo).to_have_count(0)
+    expect(first).to_be_focused()
+    expect(row).to_contain_text("Travel")
+    move("Dining")
+    expect(row).to_contain_text("Dining")
+
+    # Other filters are something else. The message does not follow.
+    expect(undo).to_have_count(1)
+    page.get_by_role("searchbox", name="Search").fill("cedar")
+    expect(undo).to_have_count(0)
+
+
+def test_twice_the_text_size_keeps_names_and_undo_readable(page: Page) -> None:
+    page.set_viewport_size({"width": 360, "height": 780})
+    page.add_style_tag(content="html { font-size: 200% !important }")
+    row = page.get_by_role("row").filter(has_text="Willow Street Cafe").first
+    row.get_by_role("button", name="Change category").click()
+    choose(page, "Travel")
+    undo = page.get_by_role("button", name="Undo", exact=True)
+    expect(undo).to_be_visible()
+    name = rows(page).first.bounding_box()
+    # The amount goes below instead of leaving the name one letter wide.
+    assert name and name["width"] > 100
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_the_details_undo_a_category_too(page: Page) -> None:
+    rows(page).first.click()
+    form = page.locator("dialog form")
+    category = page.get_by_label("Your category")
+    before = category.input_value()
+    category.select_option("travel")
+    form.get_by_role("button", name="Save category").click()
+    status = form.get_by_role("status")
+    expect(status).to_have_text("Willow Street Cafe moved to Travel.")
+    form.get_by_role("button", name="Undo").press("Enter")
+    expect(status).to_have_text("Willow Street Cafe moved back to Dining.")
+    expect(status).to_be_focused()
+    expect(category).to_have_value(before)
+    expect(form.get_by_role("button", name="Undo")).to_have_count(0)
+
+
+def test_undo_is_there_when_the_row_left_the_list(page: Page) -> None:
+    page.get_by_label("Category", exact=True).select_option("dining")
+    row = page.get_by_role("row").filter(has_text="Willow Street Cafe").first
+    row.get_by_role("button", name="Change category").click()
+    choose(page, "Travel")
+    left = page.get_by_text("no longer matches your category filter").last
+    expect(left).to_be_visible()
+    page.get_by_role("button", name="Undo", exact=True).click()
+    expect(left).to_have_count(0)
+    expect(row).to_be_visible()

@@ -32,9 +32,17 @@ export function Outcome<List>({
   editing,
   button,
   run,
+  dismiss,
 }: Pick<
   ReturnType<typeof useChanges<List>>,
-  "failed" | "old" | "retry" | "changed" | "editing" | "button" | "run"
+  | "failed"
+  | "old"
+  | "retry"
+  | "changed"
+  | "editing"
+  | "button"
+  | "run"
+  | "dismiss"
 >) {
   // A form would save what it was opened with, over the undo.
   const undo = editing ? undefined : changed?.undo;
@@ -60,6 +68,9 @@ export function Outcome<List>({
               Undo
             </button>
           )}
+          <button className={actionClass} {...button(dismiss)}>
+            Dismiss
+          </button>
         </p>
       )}
     </>

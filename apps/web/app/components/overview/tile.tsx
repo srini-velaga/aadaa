@@ -1,6 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BAR_CLASS, Placeholder, UNSEEN_CLASS } from "../placeholder";
 import { money } from "./format";
 
 export const linkClass =
@@ -38,7 +39,12 @@ export function SceneAmount({
 }) {
   return (
     <p className="mt-1 flex min-h-[min(14cqi,5.25rem)] items-end">
-      {amount !== undefined && (
+      {amount === undefined ? (
+        <span
+          aria-hidden="true"
+          className={`mb-[0.1em] h-[min(10cqi,3.75rem)] w-3/5 max-w-72 ${BAR_CLASS}`}
+        />
+      ) : (
         <BigAmount
           amount={amount}
           currency={currency}
@@ -122,6 +128,7 @@ export function Tile({
   );
 }
 
+/** The title stays, so that everyone sees which part of the page is missing. */
 export function FailedTile({
   name,
   children,
@@ -130,9 +137,9 @@ export function FailedTile({
   children: ReactNode;
 }) {
   return (
-    <div data-tile={name} className={`${shape} ${heights[name]} bg-white`}>
-      {children}
-    </div>
+    <Tile name={name}>
+      <div className="mt-3 *:bg-transparent *:p-0">{children}</div>
+    </Tile>
   );
 }
 
@@ -148,12 +155,10 @@ export function LoadingTile({
 }) {
   return (
     <Tile name={name} ink={ink}>
-      <p
-        className="text-sm leading-6 text-muted"
-        role={announce ? "status" : undefined}
-      >
+      <p className={UNSEEN_CLASS} role={announce ? "status" : undefined}>
         Loading {name.toLowerCase()}…
       </p>
+      <Placeholder />
     </Tile>
   );
 }

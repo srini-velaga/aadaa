@@ -534,8 +534,13 @@ def test_browser_zero_is_a_balance(
         expect(main.get_by_role("region", name="Balances")).to_contain_text("$0.00")
         expect(rows_of(page)).to_contain_text("$0.00")
         expect(main).not_to_contain_text("Unavailable")
-        # Nothing was bought, so there is no empty tile either.
-        expect(main.get_by_text("Recent activity")).to_have_count(0)
+        # Nothing was bought, which is no zero and no failure. A file can fill it.
+        activity = main.get_by_role("region", name="Recent activity", exact=True)
+        expect(activity).to_contain_text("New payments and deposits will appear here")
+        activity.get_by_role("link", name="Import transactions").click()
+        page.wait_for_url(url + "/transactions/import")
+        expect(page.get_by_role("heading", level=1)).to_be_visible()
+        page.go_back()
 
         # What the sheet finds out later is not kept from the page behind it.
         with admin.begin() as conn:

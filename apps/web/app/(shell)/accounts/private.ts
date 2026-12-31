@@ -306,7 +306,7 @@ export function privateSource(session: Session, update: Update) {
         updateAccount(accountId, saved);
         return {
           ok: true,
-          message: `${saved.name} archived. History is retained.`,
+          message: `${saved.name} archived.`,
         };
       }),
     onRestoreAccount: ({ accountId }) =>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import { choosable } from "../../(shell)/transactions/filters";
 import { CategoryFields } from "./category-fields";
@@ -13,6 +13,7 @@ import {
   ERROR_BOX_CLASS,
   INPUT_CLASS,
   LABEL_CLASS,
+  LINK_BUTTON_CLASS,
   PRIMARY_BUTTON_CLASS,
 } from "./transactions.styles";
 import type {
@@ -119,6 +120,7 @@ export function CategoryForm({
   onAdd,
   save,
   onSave,
+  undo,
   ruleSave,
   onPreviewRule,
   onSaveRule,
@@ -129,6 +131,8 @@ export function CategoryForm({
   onAdd?: AddCategory;
   save?: CategorySaveStatus;
   onSave: (categoryOverride: string | null) => void;
+  /** Takes the last choice back, to the one before it. */
+  undo?: { to: string | null; run: () => void };
   ruleSave?: RuleSaveStatus;
   /** Without it, a category can only be chosen for this one transaction. */
   onPreviewRule?: RuleSource["preview"];
@@ -166,6 +170,7 @@ export function CategoryForm({
     }
   }
 
+  const doneRef = useRef<HTMLParagraphElement>(null);
   const canUseForOthers = Boolean(onPreviewRule && onSaveRule);
   const reason = onlyThisOne(transaction, categories);
   const help = canUseForOthers
@@ -390,9 +395,25 @@ export function CategoryForm({
                     ? `Change ${preview.changes.toLocaleString("en-US")} and use it from now on`
                     : "Use it from now on"}
       </button>
-      <p role="status" className="mt-3 text-sm leading-6 text-ink">
-        {done}
-      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 text-sm leading-6">
+        <p ref={doneRef} role="status" tabIndex={-1} className="outline-none">
+          {done}
+        </p>
+        {done && undo && save?.status === "saved" && (
+          <button
+            type="button"
+            onClick={() => {
+              // The button goes away, and the answer comes in its place.
+              doneRef.current?.focus();
+              setChoice(undo.to ?? "");
+              undo.run();
+            }}
+            className={LINK_BUTTON_CLASS}
+          >
+            Undo
+          </button>
+        )}
+      </div>
     </form>
   );
 }

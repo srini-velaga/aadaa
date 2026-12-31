@@ -433,7 +433,7 @@ def test_browser_sign_in(
         detail = page.get_by_role("dialog")
         detail.get_by_label("Your category").select_option(label="Travel")
         detail.get_by_role("button", name="Save category").click()
-        expect(detail).to_contain_text("Category saved")
+        expect(detail).to_contain_text("Synthetic shop of owner 1 moved to Travel.")
         page.reload()
         rows.click()
         expect(detail.get_by_label("Your category")).to_have_value("travel")

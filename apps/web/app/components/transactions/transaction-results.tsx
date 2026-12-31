@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useId, useRef, type RefObject } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   AlertCircle,
   ChevronDown,
@@ -17,6 +24,7 @@ import {
   type DisplayRow,
 } from "./transaction-sign";
 import { AutoMark, CategoryIcon } from "../category";
+import { BAR_CLASS } from "../placeholder";
 import type { ExplorerState } from "./transaction-explorer.state";
 import { FilteredTotals } from "./filtered-totals";
 import { RepeatMark, type Repeats } from "./repeats";
@@ -28,6 +36,7 @@ import {
   effectiveCategory,
   formatTransactionDate,
   isAutomatic,
+  NO_ACTIVITY,
   transactionName,
   unsavedTransactions,
 } from "./transactions.format";
@@ -51,6 +60,8 @@ interface Labels {
 
 /** What the rows offer besides their details. */
 interface RowActions {
+  /** What a change to one transaction did, which stands below its row. */
+  feedback?: { id: string; shown: ReactNode };
   /** Without it, a category can only be changed in the details. */
   onChangeCategory?: (transaction: TransactionRecord) => void;
   /** While several are being chosen. */
@@ -90,7 +101,12 @@ export interface TransactionResultsProps extends Labels, RowActions {
   onRetry: () => void;
   /** Reads the rows on screen and the totals again. */
   onRefresh?: () => void;
+  /** Where to start when there is nothing yet. */
+  start?: ReactNode;
 }
+
+const isOf = ({ transaction, other }: DisplayRow, id?: string) =>
+  transaction.id === id || other?.id === id;
 
 // Whole class names, because Tailwind only finds those.
 const columns =
@@ -152,7 +168,7 @@ function TransactionRow({
   return (
     <tr
       role="row"
-      className={`relative grid ${selection ? "scroll-mb-40" : ""} ${chosen ? "bg-soft" : "hover:bg-page"} grid-cols-[minmax(0,1fr)_fit-content(46%)] items-center gap-x-2 lg:gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] border-b border-ink/8 last:border-0 lg:min-h-16 lg:py-2 ${columns}`}
+      className={`relative grid ${selection ? "scroll-mb-40" : ""} ${chosen ? "bg-soft" : "hover:bg-page"} grid-cols-[minmax(0,1fr)_fit-content(46%)] @max-[15rem]:grid-cols-1 items-center gap-x-2 lg:gap-x-4 -mx-3 px-3 py-3 [overflow-wrap:anywhere] border-b border-ink/8 last:border-0 lg:min-h-16 lg:py-2 ${columns}`}
     >
       <td role="cell" id={`${id}-date`} className="sr-only">
         <time dateTime={transaction.date}>{date}</time>
@@ -290,6 +306,7 @@ function TransactionSection({
   title,
   note,
   items,
+  feedback,
   ...rowProps
 }: Labels &
   RowActions & {
@@ -308,7 +325,11 @@ function TransactionSection({
       </h3>
       {note ? <p className="text-sm leading-6 text-muted">{note}</p> : null}
       {/* The roles stay when the rows are laid out as grids. */}
-      <table role="table" aria-labelledby={headingId} className="block w-full">
+      <table
+        role="table"
+        aria-labelledby={headingId}
+        className="@container block w-full"
+      >
         <thead role="rowgroup" className={`${column} lg:block`}>
           <tr
             role="row"
@@ -351,11 +372,16 @@ function TransactionSection({
                 </th>
               </tr>
               {rows.map((row) => (
-                <TransactionRow
-                  key={row.transaction.id}
-                  {...row}
-                  {...rowProps}
-                />
+                <Fragment key={row.transaction.id}>
+                  <TransactionRow {...row} {...rowProps} />
+                  {feedback && isOf(row, feedback.id) && (
+                    <tr role="row" className="block">
+                      <td role="cell" colSpan={5} className="block py-2">
+                        {feedback.shown}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           ),
@@ -381,17 +407,16 @@ export function PendingTransactions({
 }
 
 function LoadingRows() {
-  const bar = "rounded-full bg-ink/10 motion-safe:animate-pulse";
   return (
     <div aria-hidden="true" className={`${TILE_CLASS} divide-y divide-ink/8`}>
       {[0, 1, 2, 3, 4, 5].map((row) => (
         <div key={row} className="flex min-h-16 items-center gap-3 py-3">
-          <div className="size-10 shrink-0 rounded-xl bg-ink/10 motion-safe:animate-pulse" />
+          <div className={`size-10 shrink-0 ${BAR_CLASS} rounded-xl!`} />
           <div className="min-w-0 flex-1 space-y-2">
-            <div className={`h-4 w-40 max-w-full ${bar}`} />
-            <div className={`h-3 w-56 max-w-full ${bar}`} />
+            <div className={`h-4 w-40 max-w-full ${BAR_CLASS}`} />
+            <div className={`h-3 w-56 max-w-full ${BAR_CLASS}`} />
           </div>
-          <div className={`h-4 w-20 ${bar}`} />
+          <div className={`h-4 w-20 ${BAR_CLASS}`} />
         </div>
       ))}
     </div>
@@ -443,6 +468,8 @@ export function TransactionResults({
   repeats,
   onChangeCategory,
   selection,
+  feedback,
+  start,
 }: TransactionResultsProps) {
   const headingId = useId();
   // Keep the cursor and coverage of the server query while narrowing the visible rows.
@@ -459,6 +486,7 @@ export function TransactionResults({
     onOpen,
     onChangeCategory,
     selection,
+    feedback,
   };
   const isEmpty =
     state.phase === "ready" &&
@@ -544,6 +572,11 @@ export function TransactionResults({
         onRetry={onRefresh}
       />
 
+      {/* The change can have taken the row out of the list. */}
+      {feedback && !rows.some((row) => isOf(row, feedback.id))
+        ? feedback.shown
+        : null}
+
       {state.phase === "loading" ? <LoadingRows /> : null}
 
       {isEmpty ? (
@@ -553,13 +586,14 @@ export function TransactionResults({
           ) : !filtered ? (
             <>
               <h3 className="text-lg font-semibold text-ink">
-                No transactions yet
+                {NO_ACTIVITY.title}
               </h3>
               <p className="mt-2 text-sm leading-6 text-muted">
                 {state.coverageGaps.length > 0
                   ? "None of the transactions from your bank could be saved."
-                  : "Transactions appear here once an account has activity."}
+                  : NO_ACTIVITY.text}
               </p>
+              {start && <div className="mt-4">{start}</div>}
             </>
           ) : (
             <>

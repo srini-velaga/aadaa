@@ -163,7 +163,7 @@ def test_browser_watches(
         expect(listed).to_have_count(2)
         for category, message in (
             ("Groceries", "no longer part of Dining, so it leaves the list"),
-            ("Dining", "Category saved."),
+            ("Dining", "moved to Dining."),
         ):
             detail = page.get_by_role("dialog")
             if not detail.count():

@@ -63,6 +63,7 @@ export interface TransactionDetailProps {
   /** Progress of this transaction's latest save, which can outlive the dialog. */
   save?: CategorySaveStatus;
   onSave?: (categoryOverride: string | null) => void;
+  undo?: { to: string | null; run: () => void };
   ruleSave?: RuleSaveStatus;
   /** Without it, a category can only be chosen for this one transaction. */
   onPreviewRule?: RuleSource["preview"];
@@ -119,6 +120,7 @@ export function TransactionDetail({
   onAddCategory,
   save,
   onSave,
+  undo,
   ruleSave,
   onPreviewRule,
   onSaveRule,
@@ -288,6 +290,7 @@ export function TransactionDetail({
             onAdd={onAddCategory}
             save={save}
             onSave={onSave}
+            undo={undo}
             ruleSave={ruleSave}
             onPreviewRule={onPreviewRule}
             onSaveRule={onSaveRule}

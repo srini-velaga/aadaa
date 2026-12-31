@@ -889,18 +889,19 @@ export function ManualAccountItem({
           aria-labelledby={archiveTitleId}
           aria-describedby={archiveDescId}
           onKeyDown={handlePanelKeyDown}
-          className="mt-4 rounded-2xl border border-warning bg-caution p-4"
+          className={
+            isArchived
+              ? "mt-4 rounded-2xl border border-warning bg-caution p-4 text-warning"
+              : PANEL_CLASS
+          }
         >
-          <h4 id={archiveTitleId} className="font-bold text-warning">
+          <h4 id={archiveTitleId} className="font-bold">
             {isArchived ? "Restore" : "Archive"} {account.name}?
           </h4>
-          <p
-            id={archiveDescId}
-            className="mt-1.5 text-sm leading-6 text-warning"
-          >
+          <p id={archiveDescId} className="mt-1.5 text-sm leading-6">
             {isArchived
               ? `aadaa already reads ${account.institutionName} again. If this account is there too, its money counts twice.`
-              : "History is retained. Archiving removes this account from current totals."}
+              : "It disappears from Overview and its totals. Past transactions stay in your history, and you can restore it under “Archived accounts”."}
           </p>
 
           {panelError ? (
@@ -927,7 +928,7 @@ export function ManualAccountItem({
               onClick={() =>
                 void (isArchived ? handleRestore() : handleArchiveConfirm())
               }
-              className={CONFIRM_ARCHIVE_CLASS}
+              className={isArchived ? CONFIRM_ARCHIVE_CLASS : SAVE_BUTTON_CLASS}
             >
               {isArchived
                 ? busy
@@ -935,7 +936,7 @@ export function ManualAccountItem({
                   : "Restore anyway"
                 : busy
                   ? "Archiving…"
-                  : "Confirm archive"}
+                  : "Archive account"}
             </button>
           </div>
         </div>
