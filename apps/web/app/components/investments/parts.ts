@@ -29,6 +29,47 @@ export const isPositive = (amount: ChartAmount): amount is string =>
   amount !== null && !amount.startsWith("-") && /[1-9]/.test(amount);
 const note = (share: string) => `${share} of the priced holdings`;
 
+/**
+ * Several accounts together, in cents. Each one shows its own amounts in cents, so a sum
+ * is made of those. Rounding the exact sum instead could be a cent off from its parts.
+ */
+export function inCents(data: InvestmentsData): InvestmentsData {
+  const { currency, portfolio } = data;
+  if (!portfolio) return data;
+  const add = (amounts: readonly (string | null | undefined)[], of: string) =>
+    addAmounts(
+      amounts.flatMap((amount) =>
+        amount ? (roundAmount(amount, of) ?? []) : [],
+      ),
+    );
+  return {
+    ...data,
+    accountValue:
+      data.accountValue &&
+      add(
+        portfolio.accounts.map(({ status, account_value }) =>
+          status === "counted" ? account_value?.amount : null,
+        ),
+        currency,
+      ),
+    cash:
+      data.cash &&
+      add(
+        portfolio.cash.map(({ amount }) => amount),
+        currency,
+      ),
+    positions: data.positions.map((position) => {
+      const { value, parts } = position;
+      if (!value || !parts) return position;
+      const amounts = parts.map((part) => part.value?.amount);
+      return {
+        ...position,
+        value: { ...value, amount: add(amounts, value.currency) },
+      };
+    }),
+  };
+}
+
 /** What the account holds, in the order of its fields: largest first, then cash. */
 export function readHoldings({
   currency,

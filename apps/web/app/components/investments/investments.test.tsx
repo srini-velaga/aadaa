@@ -528,6 +528,10 @@ describe("Investments", () => {
     );
     expect(text).toContain("100% in Bonds");
     expect(text).not.toContain("Why do the amounts differ?");
+    // Two parts of $10.01 are $20.02, though the exact sum is 20.010.
+    expect(text).toContain("Portfolio value $20.02");
+    expect(text).toContain("Holding value $20.02");
+    expect(text).not.toContain("$20.01");
   });
 
   it("is whole when accounts were updated on different days", () => {
@@ -562,28 +566,28 @@ describe("Investments", () => {
       ...{ ...bonds, status, quantity: counted.quantity },
       parts: [{ ...counted, ...part }],
     });
-    const show = (second: Partial<typeof bonds>) =>
+    const show = (second: Partial<typeof bonds>, part: object = {}) =>
       content(
         render({
           ...portfolio,
           positions: [
             only({}, "valued"),
             {
-              ...only({ account_id: other.account_id }, "unpriced"),
+              ...only({ account_id: other.account_id, ...part }, "unpriced"),
               ...second,
             },
           ],
         }),
       );
+    const owed = { amount: "-60", currency: "USD" };
     expect(show({ price: null, value: null })).toContain(
       "Bonds in Retirement has no price we can use",
     );
     expect(
-      show({
-        status: "valued",
-        quantity: "-1",
-        value: { amount: "-60", currency: "USD" },
-      }),
+      show(
+        { status: "valued", quantity: "-1", value: owed },
+        { quantity: "-1", value: owed },
+      ),
     ).toContain("Bonds in Retirement is below zero.");
   });
 

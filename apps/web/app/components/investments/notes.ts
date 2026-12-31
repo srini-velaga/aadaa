@@ -118,37 +118,6 @@ function apart({ portfolio }: InvestmentsData) {
 const texts = (found: readonly (string | false)[]) =>
   found.filter((text) => typeof text === "string");
 
-/**
- * What there is of it, in cents. Each account reports its value in cents, so its parts are
- * rounded one by one too. Rounding their sum could miss a cent that no account misses.
- */
-function reported(
-  { amount, position }: Holding,
-  { portfolio, currency }: InvestmentsData,
-) {
-  if (amount === null) return [];
-  if (!portfolio) return amount;
-  const values = position
-    ? (position.parts ?? []).map(({ value }) => value?.amount)
-    : portfolio.cash.map((part) => part.amount);
-  return values.flatMap((value) =>
-    value ? (roundAmount(value, currency) ?? []) : [],
-  );
-}
-
-/** Of several accounts it is the sum of what each reported, in cents. */
-function reportedValue({ accountValue, currency, portfolio }: InvestmentsData) {
-  if (accountValue === null || !portfolio)
-    return accountValue && roundAmount(accountValue, currency);
-  return addAmounts(
-    portfolio.accounts.flatMap(({ account_value, status }) =>
-      status === "counted" && account_value?.amount
-        ? (roundAmount(account_value.amount, currency) ?? [])
-        : [],
-    ),
-  );
-}
-
 const negated = (amount: string) =>
   amount.startsWith("-") ? amount.slice(1) : `-${amount}`;
 
@@ -194,10 +163,10 @@ export function readNotes(
   below: readonly string[],
 ) {
   const { currency } = data;
-  const known = holdings.flatMap((holding) => reported(holding, data));
+  const known = holdings.flatMap(({ amount }) => amount ?? []);
   const valued = known.length > 0 ? addAmounts(known) : null;
   // The amounts are in cents, so this has to be too, or equal ones would differ.
-  const value = reportedValue(data);
+  const value = data.accountValue && roundAmount(data.accountValue, currency);
   const covered =
     data.portfolio?.accounts.some(({ status }) => status === "no_value") ===
     true

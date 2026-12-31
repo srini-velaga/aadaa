@@ -10,7 +10,7 @@ import { closingDay, dayRange } from "./closing-day";
 import { HoldingsList } from "./holdings-list";
 import type { InvestmentsData, InvestmentsProps } from "./investments.types";
 import { readNotes, unknownCash } from "./notes";
-import { type Holding, isPositive, readHoldings } from "./parts";
+import { type Holding, inCents, isPositive, readHoldings } from "./parts";
 
 export type { InvestmentsData, InvestmentsProps } from "./investments.types";
 
@@ -104,7 +104,7 @@ function scopeOf(
 
 function Holdings({
   name,
-  data,
+  data: exact,
   inline = false,
   between,
 }: {
@@ -113,19 +113,21 @@ function Holdings({
   inline?: boolean;
   between?: ReactNode;
 }) {
-  const { holdings, fields, notes, scope } = useMemo(() => {
+  const { data, holdings, fields, notes, scope } = useMemo(() => {
+    const data = inCents(exact);
     const { holdings, fields, below } = readHoldings(data);
     const notes = readNotes(data, holdings, below);
     const drawn = holdings.filter(({ amount }) => isPositive(amount));
     // One part alone would be a picture of nothing.
     const shown = drawn.length > 1 ? fields : [];
     return {
+      data,
       holdings,
       fields: shown,
       notes,
       scope: scopeOf(data, holdings, drawn, notes, shown.length > 0 && !inline),
     };
-  }, [data, inline]);
+  }, [exact, inline]);
   const { currency, accountValue, holdingsAsOf, portfolio } = data;
   const empty = emptyText(data, holdings);
   const known = holdingsAsOf !== null && empty === null;

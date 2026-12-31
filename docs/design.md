@@ -143,7 +143,7 @@ With several active accounts the page opens on “All investments”. A link can
 - The headline is what was reported, as “Portfolio value” or “Brokerage value”, with who reported it and the day. Never add holdings to it. Say directly below it which account the total leaves out, how many holdings have no price and what the chart covers.
 - The sun and both birds stay in the sky of every view. Leave out the fields and the ground when only one part has a price or there is no list of holdings, and say “100% in US stocks” instead.
 - The band below the fields says “Allocation”, or “Shares of priced holdings” with their sum when that is less than the reported value. “Why do the amounts differ?” opens the reasons, and says that the gap is not an estimate. It is there too when the differences of two accounts cancel out.
-- One list has every holding once, largest first, then cash, then what has no price. A row is its field's color, name, units, share and value. On phones the units are below the name and the share is below the value. It opens the price per unit, and with several accounts what each of them has, with its own day. One row is open at a time.
+- One list has every holding once, largest first, then cash, then what has no price. A row is its field's color, name, units, share and value. On phones the units are below the name and the share is below the value. It opens the price per unit, and with several accounts what each of them has, with its own day. Amounts of several accounts are sums of the cents that each one shows. One row is open at a time.
 - Accounts stay in reach when the list of all of them could not be loaded.
 
 Which holdings are added up is in [ADR 0061](adr/0061-all-investments.md).
