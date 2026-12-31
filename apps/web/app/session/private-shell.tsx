@@ -21,7 +21,12 @@ import { PublicFrame } from "../components/public-frame";
 import { Retry } from "../components/report";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 import { AppShell } from "../components/shell/app-shell";
-import { payment, quarter, dropBank } from "../(shell)/accounts/handover";
+import {
+  dropBank,
+  investment,
+  payment,
+  quarter,
+} from "../(shell)/accounts/handover";
 import { dropHandOver } from "../(shell)/transactions/handover";
 import type { SignInConfig } from "./config";
 import { InactivityWarning } from "./inactivity-warning";
@@ -150,6 +155,7 @@ export function PrivateShell({
       quarter.drop();
     }
     if (pathname !== "/overview/recurring") payment.drop();
+    if (pathname !== "/investments") investment.drop();
   }, [pathname]);
   const signedIn = snapshot.sessionId !== null;
   // A later sign-in starts over: the failed sign-out before it is no longer waiting.

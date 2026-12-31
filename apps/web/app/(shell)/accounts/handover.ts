@@ -30,3 +30,5 @@ export const {
 
 export const quarter = handover<Quarter>();
 export const payment = handover();
+/** The account that Investments opens. */
+export const investment = handover();

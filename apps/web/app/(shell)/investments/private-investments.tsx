@@ -1,7 +1,10 @@
 "use client";
 
 import { lazy, Suspense } from "react";
-import { LoadingInvestments } from "../../components/investments/accounts";
+import {
+  InvestmentsTitle,
+  LoadingInvestments,
+} from "../../components/investments/accounts";
 import { Retry } from "../../components/report";
 import type { SignInConfig } from "../../session/config";
 import { SessionStatus } from "../../session/session-status";
@@ -13,7 +16,12 @@ const SignedInInvestments = lazy(() =>
 );
 
 function NotLoaded() {
-  return <Retry name="Investments" retry={() => window.location.reload()} />;
+  return (
+    <>
+      <InvestmentsTitle />
+      <Retry name="Investments" retry={() => window.location.reload()} />
+    </>
+  );
 }
 
 export function PrivateInvestments({ config }: { config: SignInConfig }) {
@@ -21,9 +29,21 @@ export function PrivateInvestments({ config }: { config: SignInConfig }) {
   // The key drops everything on screen when the session changes.
   if (session && snapshot.sessionId)
     return (
-      <Suspense fallback={<LoadingInvestments announce={false} />}>
+      <Suspense
+        fallback={
+          <>
+            <InvestmentsTitle />
+            <LoadingInvestments announce={false} />
+          </>
+        }
+      >
         <SignedInInvestments key={snapshot.sessionId} session={session} />
       </Suspense>
     );
-  return <SessionStatus error={snapshot.error} />;
+  return (
+    <>
+      <InvestmentsTitle />
+      <SessionStatus error={snapshot.error} />
+    </>
+  );
 }

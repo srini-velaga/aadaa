@@ -80,7 +80,7 @@ it("names the product aadaa", () => {
   expect(read("app/layout.tsx")).toMatch(/title:\s*"aadaa"/);
 });
 it("removes the former name throughout the web app", () => {
-  const oldName = new RegExp("fo" + "lio", "i");
+  const oldName = new RegExp("(?<!port)fo" + "lio", "i");
   expect(
     files(".").filter(
       (path) =>

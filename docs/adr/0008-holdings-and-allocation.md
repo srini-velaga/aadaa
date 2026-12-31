@@ -3,7 +3,8 @@
 Proposed in [RKI-36](https://linear.app/rkive15/issue/RKI-36), part of
 [RKI-12](https://linear.app/rkive15/issue/RKI-12), under the
 [architecture baseline](https://app.notion.com/p/43f2f46622bb8125adc0e1c1861f9363).
-Builds on [ADR 0002](0002-money-and-ownership.md).
+Builds on [ADR 0002](0002-money-and-ownership.md). Several accounts together are in
+[ADR 0061](0061-all-investments.md).
 
 ## How unpriced assets appear in allocation
 
