@@ -387,6 +387,40 @@ describe("Investments", () => {
     expect(text).not.toContain("holds nothing");
   });
 
+  it("denies no list that an account in another currency has", () => {
+    const text = content(
+      renderToStaticMarkup(
+        <Investments
+          state="ready"
+          name="Portfolio"
+          data={{
+            ...portfolio,
+            accountValue: null,
+            holdingsAsOf: null,
+            positions: [],
+            cash: null,
+            portfolio: {
+              cash: [],
+              cashUnavailable: [],
+              accounts: portfolio.portfolio.accounts.map((account) => ({
+                ...account,
+                currency: "CAD",
+                status: "unsupported",
+              })),
+            },
+          }}
+        />,
+      ),
+    );
+    expect(text).toContain("Nothing here is in US dollars.");
+    expect(text).not.toContain("No complete list");
+  });
+
+  it("does not call cash a part of an unknown value", () => {
+    const html = render({ ...brokerage, accountValue: null });
+    expect(details(html, "Cash")).not.toContain("part of the reported value");
+  });
+
   it("claims no full balance for accounts that it leaves out", () => {
     const text = content(
       renderToStaticMarkup(

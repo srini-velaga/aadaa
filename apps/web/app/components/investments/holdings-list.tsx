@@ -175,9 +175,11 @@ function Details({
           {!position
             ? amount === null
               ? "Cash was not reported, so it is unknown and not zero."
-              : outside
-                ? "Some of it is in an account without a reported value, so the total leaves that out."
-                : "Cash is part of the reported value."
+              : data.accountValue === null
+                ? "Cash was reported, and the value it is part of was not."
+                : outside
+                  ? "Some of it is in an account without a reported value, so the total leaves that out."
+                  : "Cash is part of the reported value."
             : position.status === "unpriced"
               ? "There is no price we can use, so it is not in the shares."
               : `It is priced in ${position.value?.currency}, so it is not in the shares.`}

@@ -16,7 +16,10 @@ Holdings explain it and are never added to it.
 - An account without a known balance is left out and named. It is never zero.
 - An account in another currency is left out with everything in it, because no exchange
   rate is assumed. It can still be opened on its own.
-- Archived accounts count nowhere.
+- Archived accounts count nowhere. That includes a typed-in one that turned out to be a
+  bank's account. Net worth still counts it until the bank tells its first balance
+  ([0034](0034-typed-in-accounts-at-a-bank.md)). Here the bank's account is named as one
+  without a value until then, because the page shows what the accounts themselves report.
 
 ## Which positions are one holding
 

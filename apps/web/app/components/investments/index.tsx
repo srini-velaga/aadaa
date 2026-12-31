@@ -17,6 +17,11 @@ export type { InvestmentsData, InvestmentsProps } from "./investments.types";
 /** Why there is nothing to list. */
 function emptyText(data: InvestmentsData, holdings: readonly Holding[]) {
   if (!data.holdingsAsOf) {
+    // Those in another currency can still have one of their own.
+    if (
+      data.portfolio?.accounts.every(({ status }) => status === "unsupported")
+    )
+      return "Nothing here is in US dollars. Open an account to see what it holds.";
     if (data.accountValue === null)
       return "Holdings are unknown. No complete list has been reported.";
     // Accounts that are left out are named above, with what is known of them.
