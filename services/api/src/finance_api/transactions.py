@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, Self
+from unicodedata import combining, normalize
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
@@ -67,6 +68,14 @@ class Status(StrEnum):
     PENDING = "pending"
 
 
+def _plain(text: str) -> str:
+    """For a search: Café, CAFÉ and cafe are the same."""
+    text = text.casefold()
+    if text.isascii():
+        return text
+    return "".join(c for c in normalize("NFD", text) if not combining(c))
+
+
 @dataclass(frozen=True, order=True)
 class Position:
     """A place in the list. It names no owner, so it grants access to nothing."""
@@ -108,7 +117,10 @@ class Filters(BaseModel):
     )
     status: Status | None = None
     search: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = (
-        Field("", description="Part of the merchant name, in any letter case.")
+        Field(
+            "",
+            description="Part of the merchant name, without regard to case or accents.",
+        )
     )
 
     @field_validator("end")
@@ -134,7 +146,7 @@ class Filters(BaseModel):
 
     def _found_in(self, merchant: str) -> bool:
         """In the bank's own text, or without underscores, as the website shows it."""
-        wanted, text = self.search.casefold(), merchant.casefold()
+        wanted, text = _plain(self.search), _plain(merchant)
         shown = " ".join(wanted.replace("_", " ").split())
         return wanted in text or (
             shown != "" and shown in " ".join(text.replace("_", " ").split())

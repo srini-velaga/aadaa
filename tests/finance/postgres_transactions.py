@@ -15,6 +15,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from finance_api import app
 from financial_core.ledger import Category
+from incomplete_sample import PENDING, add_pending
 from postgres import add_account, admin, invite_two_owners  # noqa: F401
 from postgres_ledger import CARD, CHECKING, DAY, everything, record
 from sqlalchemy import Engine
@@ -170,7 +171,7 @@ def test_filters(
     assert names(category="shopping") == {"cafe", "early", "late"}
     assert names(category="uncategorized") == {"bare"}
     # Search ignores case and takes every character literally.
-    assert names(search=" café ") == {"cafe"}
+    assert names(search=" café ") == names(search="cafe") == {"cafe"}
     assert names(search="100%") == {"cafe"}
     assert names(search="%") == {"cafe"}
     assert names(search="_") == set()
@@ -727,6 +728,7 @@ def test_demo_reads_only_the_synthetic_owner(
     call(1, "GET", DEMO_LIST, 503)
     seed(admin)
     seed_history(admin)
+    add_pending(admin)
     monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
     provision()
     with admin.begin() as conn:
@@ -738,7 +740,9 @@ def test_demo_reads_only_the_synthetic_owner(
     # A signed-in owner gets the same synthetic rows as everyone else.
     found = [r for page in pages(call, 1, DEMO_LIST, limit=100) for r in page]
     expected = sorted(
-        transactions(), key=lambda r: (r.pending, r.posted_on, r.id), reverse=True
+        [*transactions(), *PENDING],
+        key=lambda r: (r.pending, r.posted_on, r.id),
+        reverse=True,
     )
     assert [r["id"] for r in found] == [str(r.id) for r in expected]
     assert [Decimal(r["amount"]) for r in found] == [r.amount.amount for r in expected]
@@ -747,7 +751,7 @@ def test_demo_reads_only_the_synthetic_owner(
     assert {k: kinds.count(k) for k in set(kinds)} == {
         "pending": 3,
         "card_payment": 24,
-        "internal_transfer": 28,
+        "internal_transfer": 78,
     }
     cafe = call(1, "GET", DEMO_LIST, params={"search": "cafe", "status": "pending"})
     assert len(cafe["items"]) == 1 and cafe["next_cursor"] is None

@@ -1206,7 +1206,7 @@ def test_archive_keeps_history(runtime: Engine) -> None:
     card = UUID(int=103)
     with owner_transaction(runtime, DEMO) as conn:
         before = usd_net_worth(DEMO, accounts_on(conn, DEMO, day))
-        assert before.total == Money(Decimal("3643.32"), "USD")
+        assert before.total == Money(Decimal("9143.32"), "USD")
         assert not conn.execute(
             sa.update(AccountRow)
             .where(AccountRow.owner_id == SECOND)
@@ -1219,7 +1219,7 @@ def test_archive_keeps_history(runtime: Engine) -> None:
             .values(archived_at=sa.func.now())
         )
         after = usd_net_worth(DEMO, accounts_on(conn, DEMO, day))
-        assert after.total == Money(Decimal("4285.50"), "USD")
+        assert after.total == Money(Decimal("9785.50"), "USD")
         history = shown_balances(DEMO).where(Observation.account_id == card)
         assert [r.amount for r in conn.execute(history)] == [Decimal("642.18")]
     with owner_transaction(runtime, SECOND) as conn:

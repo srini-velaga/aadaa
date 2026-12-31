@@ -3,18 +3,21 @@
 from datetime import date
 from decimal import Decimal
 
-from financial_core.accounts import Money
+from financial_core.accounts import Account, AccountType, Money
 from financial_core.alerts import quarter_alerts
 from financial_core.card_rewards import RewardCategory
 from financial_core.cash_flow import cash_flow
 from financial_core.estimated_rewards import card_rewards
 
 from database.demo import DEMO
-from database.history import CARD, transactions
+from database.history import BROKERAGE, CARD, transactions
 from database.sample_card import HELD, PRODUCT
 from database.seed import ACCOUNTS
 
-OWNED = [a for a in ACCOUNTS if a.owner_id == DEMO]
+OWNED = [
+    *(a for a in ACCOUNTS if a.owner_id == DEMO),
+    Account(DEMO, BROKERAGE, AccountType.INVESTMENT, "USD", None),
+]
 ROWS = transactions()
 
 

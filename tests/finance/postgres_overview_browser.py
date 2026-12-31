@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
+from incomplete_sample import add_pending, lose_balance
 from playwright.sync_api import expect, sync_playwright
 from postgres import (  # noqa: F401
     admin,
@@ -21,7 +22,7 @@ from sqlalchemy import Engine
 
 from database.balances import record_balance
 from database.demo import DEMO
-from database.history import CHECKING, seed_history
+from database.history import CHECKING, SAVINGS, seed_history
 from database.seed import seed
 
 
@@ -41,13 +42,12 @@ def test_cash_flow_breakdown(demo: Engine) -> None:  # noqa: F811
         page.get_by_role("button", name="Expand cash flow").click()
         view = page.get_by_role("dialog", name="Cash flow")
         expect(view).to_contain_text("December 2025")
-        expect(view).to_contain_text("$683.13")
-        expect(view).to_contain_text("more out than in")
+        expect(view).to_contain_text("$1,516.87")
         view.get_by_role("button", name=re.compile("^Transport")).click()
         expect(view.get_by_role("region", name="Transport")).to_contain_text(
             "$1,043.35"
         )
-        view.get_by_role("button", name=re.compile("car repair", re.I)).click()
+        view.get_by_role("button", name=re.compile("Oak Auto")).click()
         expect(view.get_by_text("Dec 5", exact=True)).to_be_visible()
         expect(view.locator("li li").filter(has_text="Dec 5")).to_contain_text(
             "$965.40"
@@ -90,7 +90,7 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             result = main.get_by_role("region", name="Result")
             expect(result).to_contain_text("$3,283.13")
             # The history and December cover the same accounts, so it is said once.
-            covered = main.get_by_text("3 of 4 accounts included").filter(visible=True)
+            covered = main.get_by_text("5 of 5 accounts included").filter(visible=True)
             expect(main.get_by_text("Loading account coverage…")).to_have_count(0)
             expect(covered).to_have_count(1)
             main.get_by_role("button", name="Cash flow", exact=True).click()
@@ -165,7 +165,7 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             flow = main.get_by_role("region", name="Cash flow", exact=True)
             shown = main.get_by_role("combobox", name="Period shown")
             expect(shown).to_have_value("2025-12")
-            expect(flow).to_contain_text("Spent above income$683.13")
+            expect(flow).to_contain_text("Kept$1,516.87")
             expect(flow).to_contain_text("$3,283.13")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             main.get_by_role("button", name="Compare").click()
@@ -186,7 +186,7 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
                 "aria-pressed", "true"
             )
             both = view.get_by_role("region", name="Transport")
-            expect(both).to_contain_text("in November")
+            expect(both).to_contain_text("above November")
             view.get_by_role("button", name="Back to Cash flow").click()
             expect(car).to_be_focused()
             main.get_by_role("button", name="Earlier").click()
@@ -261,12 +261,14 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(main.get_by_role("region", name="Alerts")).to_have_count(0)
         seed(demo)
         seed_history(demo)
+        lose_balance(demo, SAVINGS, date(2025, 8, 31))
+        add_pending(demo)
         for width in (1440, 390):
             tab = browser.new_page(viewport={"width": width, "height": 900})
             observe_layout_shifts(tab)
             tab.goto(url + "/overview")
             expect(tab.get_by_role("region", name="Balances")).to_contain_text(
-                "Vacation savings"
+                "Brokerage"
             )
             expect(
                 tab.get_by_role("main").get_by_text("View all alerts")
@@ -284,16 +286,16 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         costs = main.get_by_role("region", name="Spending", exact=True)
         ahead = main.get_by_role("region", name="Forecast", exact=True)
         headline = balances.locator(".scene")
-        expect(headline).to_contain_text("$3,643.32")
+        expect(headline).to_contain_text("$9,143.32")
         expect(headline.get_by_text("since Dec 31, 2024")).to_be_visible()
         expect(headline.get_by_text("As of Jan 1, 2026")).to_be_visible()
         summary = headline.locator("summary").first
-        expect(summary).to_have_text("Partial: 3 of 4 accounts included")
+        expect(summary).to_have_text("Partial: 4 of 5 accounts included")
         expect(summary).to_be_visible()
         assert summary.evaluate("el => el.offsetHeight >= 44 && el.offsetWidth >= 44")
         facts: list[str | re.Pattern[str]] = [
             "1 account has no known balance and is left out.",
-            "Accounts: Vacation savings",
+            "Accounts: Brokerage",
             "Net worth is unknown in 1 period of this range.",
             "Oldest included balance Jan 1, 2026",
             re.compile(r"Read .*\d+:\d\d [AP]M UTC"),
@@ -338,7 +340,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             expect(headline).to_contain_text("As of Jan 1, 2026")
         page.goto(url + "/trends")
         main.get_by_text("Period totals", exact=True).click()
-        expect(flow).to_contain_text("$31,200.00")
+        expect(flow).to_contain_text("$41,400.00")
         costs.locator("summary").last.press("Enter")
         expect(costs.get_by_text("3 transactions are not counted")).to_be_visible()
         expect(flow.get_by_role("slider")).to_have_count(1)
@@ -370,7 +372,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             )
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         link = "/transactions?start=2025-01-01&end=2026-01-01"
-        income = flow.get_by_role("link", name="$31,200.00")
+        income = flow.get_by_role("link", name="$41,400.00")
         spending = costs.get_by_role("link", name="See transactions")
         expect(income).to_have_attribute("href", link + "&category=income")
         expect(spending).to_have_attribute("href", link)
@@ -398,7 +400,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             "href", "/overview/recurring"
         )
         expect(ahead.locator(".figure")).to_have_text("$2,319")
-        expect(ahead.get_by_role("listitem").first).to_contain_text("Apartment rent")
+        expect(ahead.get_by_role("listitem").first).to_contain_text("Cedar Apartments")
         # What the other part is made of, down to the purchases of one month.
         ahead.get_by_role("button", name=re.compile("^Other spending")).click()
         other = page.get_by_role("dialog", name="Other spending")
@@ -409,9 +411,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(other.locator("details[open] > div > ul").nth(1)).to_be_visible()
         other.get_by_role("button", name="Close").click()
         expect(other).to_have_count(0)
-        saved = ahead.get_by_role(
-            "button", name=re.compile(r"Saved in November \(partial\)")
-        )
+        saved = ahead.get_by_role("button", name=re.compile(r"Saved in November"))
         saved.press("Enter")
         dialog = page.get_by_role("dialog", name="Cash flow")
         expect(dialog).to_contain_text("November 2025")
@@ -425,7 +425,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
                 "REVOKE SELECT ON transactions FROM finance_demo_reader"
             )
         page.goto(url + "/overview")
-        expect(headline).to_contain_text("$3,643.32")
+        expect(headline).to_contain_text("$9,143.32")
         retry = main.get_by_role("button", name="Try again: Questions to review")
         expect(retry).to_be_visible()
         again = main.get_by_role("button", name="Try again: Alerts")
@@ -436,9 +436,9 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(retry).to_have_count(0)
         again.press("Enter")
         expect(main.get_by_text("View all alerts")).to_be_visible()
-        expect(headline).to_contain_text("$3,643.32")
+        expect(headline).to_contain_text("$9,143.32")
 
-        # Two assets and a card with a positive amount owed.
+        # Three assets and a card with a positive amount owed.
         def update(day: int, amounts: tuple[int | None, ...]) -> None:
             with demo.begin() as conn:
                 for number, amount in enumerate(amounts, 101):
@@ -448,16 +448,16 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
                     )
             page.reload()
 
-        update(1, (1000, 500, 200))
+        update(1, (1000, 500, 200, 0))
         expect(headline).to_contain_text("$1,300.00")
-        update(2, (0, 0, 0))
+        update(2, (0, 0, 0, 0))
         expect(headline).to_contain_text("$0.00")
-        update(3, (None, None, None))
+        update(3, (None, None, None, None))
         expect(headline).to_contain_text("Unavailable")
         expect(headline).not_to_contain_text("$0.00")
-        expect(summary).to_have_text("Partial: 0 of 4 accounts included")
+        expect(summary).to_have_text("Partial: 0 of 5 accounts included")
         summary.press("Enter")
-        expect(headline.get_by_text("4 accounts have no known balance")).to_be_visible()
+        expect(headline.get_by_text("5 accounts have no known balance")).to_be_visible()
 
         with demo.begin() as conn:
             conn.exec_driver_sql("REVOKE SELECT ON accounts FROM finance_demo_reader")

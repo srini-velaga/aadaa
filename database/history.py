@@ -1,5 +1,9 @@
 """One fixed year of synthetic activity for the demo owner.
 
+Every account has transactions and a known balance in every month, and nothing waits for
+an answer, so the demo has no partial figures. In October a new job starts, and most of
+the higher pay goes to the brokerage.
+
 The last month has something for each kind of alert that needs no bank: a car repair and
 gifts above the usual month, groceries that reach it early, a paycheck and a new price.
 Change stored samples with database.update_samples.
@@ -15,22 +19,21 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from financial_core.accounts import Money
+from financial_core.accounts import AccountType, Money
 from financial_core.ledger import Category, Transaction
-from sqlalchemy import Engine, select, text
+from sqlalchemy import Connection, Engine, select, text
 from sqlalchemy.dialects.postgresql import insert
 
 from database.demo import DEMO
 from database.ledger import lock_ledger
-from database.models import Observation, TransactionRow
+from database.models import AccountRow, Observation, TransactionRow
 from database.seed import ACCOUNTS
 
 # What the source ID of each stored sample row begins with.
 SOURCE = "synthetic/"
 CHECKING, SAVINGS, CARD = UUID(int=101), UUID(int=102), UUID(int=103)
+VACATION, BROKERAGE = UUID(int=104), UUID(int=105)
 YEAR = 2025
-# The savings balance was not reported for this day. Its rows are still known.
-GAP = (SAVINGS, date(YEAR, 8, 31))
 # What was owed on the card when the year began, paid off in January.
 OPENING_DEBT = Decimal("611.35")
 # The card's purchases of the last month add up to what the seed says is owed on it.
@@ -41,6 +44,8 @@ DINING = ("24.60", "38.15", "19.85", "42.30", "31.75", "27.40", "35.90")
 FUEL = ("36.20", "41.75", "33.40")
 POWER = "96.40 91.15 78.30 62.85 58.10 74.95 98.60 101.25 83.70 61.45 69.80 90.55"
 HOME = "41.20 36.75 28.40 52.10 44.95 33.60 47.25 38.90 45.70 31.85 49.30".split()
+# What each job pays twice a month, and what then goes to the brokerage once a month.
+OLD_JOB, NEW_JOB, NEW_JOB_FROM = ("1500.00", "275.00"), ("2400.00", "1800.00"), 10
 # Before Christmas, one large shop and, below, gifts.
 LAST_GROCERIES = ((4, "74.35"), (11, "68.90"), (18, "121.45"))
 LAST_DINING = ((6, "36.40"), (13, "28.15"), (20, "41.25"), (23, "12.80"))
@@ -65,13 +70,24 @@ EMERGENCIES = (
     (9, 10, "veterinarian", "-1240.00", Category.HEALTH, "1500.00"),
     (12, 5, "car repair", "-965.40", Category.TRANSPORT, "1000.00"),
 )
+# The trip in June and July.
+TRAVEL_MONEY = (6, 9, "500.00")
+# What the demo calls a merchant, if that differs from the text in the ID of its rows.
+MERCHANTS = {
+    "apartment rent": "Cedar Apartments",
+    "cafe": "Café",
+    "car repair": "Oak Auto",
+    "gift shop": "Market Square",
+    "grocer": "Maple Market",
+    "power company": "City Power",
+}
 
 
 @dataclass(frozen=True)
 class Balance:
     account_id: UUID
     as_of: date
-    amount: Decimal | None
+    amount: Decimal
 
 
 def _row(
@@ -80,7 +96,6 @@ def _row(
     merchant: str,
     amount: Decimal,
     category: Category,
-    pending: bool = False,
 ) -> Transaction:
     return Transaction(
         owner_id=DEMO,
@@ -89,8 +104,8 @@ def _row(
         account_id=account_id,
         amount=Money(amount, "USD"),
         posted_on=posted_on,
-        pending=pending,
-        merchant=merchant.capitalize(),
+        pending=False,
+        merchant=MERCHANTS.get(merchant, merchant[:1].upper() + merchant[1:]),
         provider_category=category,
     )
 
@@ -130,12 +145,12 @@ def _move(
     source: UUID,
     target: UUID,
     left: date,
-    days: int,
     merchant: str,
     amount: Decimal,
-    category: Category,
+    category: Category = Category.TRANSFER,
+    days: int = 0,
 ) -> Iterator[Transaction]:
-    """Money that leaves one account and reaches another a few days later."""
+    """Money that leaves one account and reaches another, maybe a few days later."""
     arrived = left + timedelta(days=days)
     yield _row(source, left, merchant, amount.copy_negate(), category)
     yield _row(target, arrived, merchant, amount, category)
@@ -152,96 +167,75 @@ def transactions() -> list[Transaction]:
             posted_on = date(YEAR, month, day)
             return _row(CHECKING, posted_on, merchant, Decimal(amount), category)
 
+        new_job = month >= NEW_JOB_FROM
+        pay, invested = NEW_JOB if new_job else OLD_JOB
+        employer = "Willow Studio" if new_job else "Harbor Books"
         rows += [
             bill(3, "apartment rent", "-1450.00", Category.HOUSING),
             bill(9, "power company", f"-{power}", Category.UTILITIES),
             bill(12, "internet", "-55.00", Category.UTILITIES),
-            bill(15, "payroll", "1300.00", Category.INCOME),
+            bill(15, employer, pay, Category.INCOME),
             bill(17, "gym", "-35.00", Category.HEALTH),
             bill(20, "phone plan", "-45.00", Category.UTILITIES),
-            bill(monthrange(YEAR, month)[1], "payroll", "1300.00", Category.INCOME),
+            bill(monthrange(YEAR, month)[1], employer, pay, Category.INCOME),
         ]
+        moves = [(18, VACATION, "savings transfer", "150.00")]
+        moves += [(19, BROKERAGE, "brokerage deposit", invested)]
         if month != LAST:
-            rows += _move(
-                CHECKING,
-                SAVINGS,
-                date(YEAR, month, 16),
-                1,
-                "savings transfer",
-                Decimal("300.00"),
-                Category.TRANSFER,
-            )
+            moves += [(16, SAVINGS, "savings transfer", "300.00")]
+        for day, target, name, amount in moves:
+            moved_on = date(YEAR, month, day)
+            rows += _move(CHECKING, target, moved_on, name, Decimal(amount))
         rows += _move(
             CHECKING,
             CARD,
             date(YEAR, month, 24),
-            2,
             "card payment",
             owed,
             Category.CARD_PAYMENT,
+            days=2,
         )
         purchases = list(_purchases(month))
         rows += purchases
         owed = -sum((r.amount.amount for r in purchases), Decimal(0))
     for month, day, merchant, amount, category, savings in EMERGENCIES:
         paid_on = date(YEAR, month, day)
+        taken_on = paid_on - timedelta(days=2)
         rows += _move(
-            SAVINGS,
-            CHECKING,
-            paid_on - timedelta(days=3),
-            1,
-            "savings withdrawal",
-            Decimal(savings),
-            Category.TRANSFER,
+            SAVINGS, CHECKING, taken_on, "savings withdrawal", Decimal(savings)
         )
         rows.append(_row(CHECKING, paid_on, merchant, Decimal(amount), category))
-    rows += [
-        _row(
-            CARD,
-            date(YEAR, 12, 30),
-            "grocer",
-            Decimal("-52.36"),
-            Category.GROCERIES,
-            True,
-        ),
-        _row(
-            CARD, date(YEAR, 12, 31), "cafe", Decimal("-18.75"), Category.DINING, True
-        ),
-        _row(
-            CHECKING,
-            date(YEAR, 12, 31),
-            "pharmacy",
-            Decimal("-12.40"),
-            Category.HEALTH,
-            True,
-        ),
-    ]
+    month, day, savings = TRAVEL_MONEY
+    taken_on = date(YEAR, month, day)
+    rows += _move(VACATION, CHECKING, taken_on, "savings withdrawal", Decimal(savings))
     return sorted(rows, key=lambda row: (row.posted_on, row.id))
 
 
-def balances() -> list[Balance]:
-    """Month-end balances in the account's own sign, so a debt is positive."""
-    posted = [row for row in transactions() if not row.pending]
-    # The day before each month begins, then the last day of the year.
+def month_ends() -> list[date]:
+    """The day before each month begins, then the last day of the year."""
     days = [date(YEAR, month, 1) - timedelta(days=1) for month in range(1, 13)]
-    days.append(date(YEAR, 12, 31))
+    return [*days, date(YEAR, 12, 31)]
+
+
+def balances() -> list[Balance]:
+    """Balances in the account's own sign, so a debt is positive.
+
+    There is one for each month end, and in the last month, which Overview can show day
+    by day, one for each day on which something changed.
+    """
+    rows = transactions()
     found = []
     for account in ACCOUNTS:
         if account.owner_id != DEMO or account.balance is None:
             continue
         sign = -1 if account.kind.is_debt else 1
-        for day in days:
+        mine = [row for row in rows if row.account_id == account.id]
+        days = {row.posted_on for row in mine if row.posted_on.month == LAST}
+        for day in sorted(days.union(month_ends())):
             later = sum(
-                (
-                    row.amount.amount
-                    for row in posted
-                    if row.account_id == account.id and row.posted_on > day
-                ),
-                Decimal(0),
+                (row.amount.amount for row in mine if row.posted_on > day), Decimal(0)
             )
-            amount = account.balance - sign * later
-            missing = (account.id, day) == GAP
-            found.append(Balance(account.id, day, None if missing else amount))
+            found.append(Balance(account.id, day, account.balance - sign * later))
     return found
 
 
@@ -277,6 +271,22 @@ def stored_balances() -> list[dict[str, object]]:
     ]
 
 
+def add_brokerage(conn: Connection) -> None:
+    """Its deposits are part of the history. database.portfolio has its holdings."""
+    conn.execute(
+        insert(AccountRow)
+        .values(
+            owner_id=DEMO,
+            id=BROKERAGE,
+            name="Brokerage",
+            kind=AccountType.INVESTMENT.value,
+            currency="USD",
+            source="synthetic",
+        )
+        .on_conflict_do_nothing(index_elements=["owner_id", "id"])
+    )
+
+
 def seed_history(engine: Engine) -> None:
     """Add the history after the accounts, unless there is one.
 
@@ -297,5 +307,6 @@ def seed_history(engine: Engine) -> None:
             .limit(1)
         ):
             return
+        add_brokerage(conn)
         conn.execute(insert(TransactionRow), stored_transactions())
         conn.execute(insert(Observation).on_conflict_do_nothing(), stored_balances())
