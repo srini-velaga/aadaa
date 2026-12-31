@@ -320,7 +320,7 @@ export function View({
     () => source.loadBreakdown(interval),
     version,
   );
-  const { behind, again, retry } = read;
+  const { behind, reading, again, retry } = read;
   const { answer, of, recaps } = together(read, readRecaps);
   const periods: Period[] = answer?.periods ?? [];
   const [initial, setInitial] = useState(target ?? saved);
@@ -483,6 +483,23 @@ export function View({
               paid.retry();
             },
           };
+  // The scene can be read again by itself, and then this is from before.
+  const outrun =
+    !!now?.asOf &&
+    !!answer &&
+    Date.parse(now.asOf) - Date.parse(answer.as_of) > SAME_TIME;
+  const lastMonth =
+    !!now?.month && !!answer && answer.as_of.slice(0, 7) < now.month;
+  const differs =
+    now?.known != null && Number(p?.spending ?? NaN) !== Number(now.known);
+  const caughtUp = useRef<string>(undefined);
+  useEffect(() => {
+    if (!outrun || !(lastMonth || differs) || reading || behind) return;
+    // Once for each, because an answer can come from a cache.
+    if (caughtUp.current === now?.asOf) return;
+    caughtUp.current = now?.asOf;
+    retry();
+  });
   const group = key
     ? [...sides.left, ...sides.right].find((row) =>
         row.items?.some((item) => item.key === key),
@@ -773,18 +790,12 @@ export function View({
     // An older answer than that of the scene would contradict it.
     const old =
       behind &&
-      !!now?.asOf &&
-      Date.parse(now.asOf) - Date.parse(answer?.as_of ?? now.asOf) >
-        SAME_TIME &&
+      outrun &&
       (!p ||
         (p.spending !== null &&
           now.known != null &&
           Number(p.spending) !== Number(now.known)));
-    const pending =
-      !answer ||
-      loading ||
-      old ||
-      (!!now?.month && answer.as_of.slice(0, 7) < now.month);
+    const pending = !answer || loading || old || lastMonth;
     const known = result?.period;
     const label =
       p &&
@@ -795,7 +806,7 @@ export function View({
       now &&
       p?.spending != null &&
       Number(p.spending) !== Number(now.known ?? NaN) &&
-      ` · ${money(p.spending)}${now.known ? " with newer activity" : ""}`;
+      ` · ${money(p.spending)}${now.known && !outrun ? " with newer activity" : ""}`;
     return (
       <div className="space-y-4">
         <section aria-label="Amount spent" className="space-y-3">
@@ -838,7 +849,7 @@ export function View({
           <div className={tile + " min-h-80"}>
             <Pending
               name="Spending"
-              failed={answer === null || old}
+              failed={answer === null || old || (lastMonth && !reading)}
               retry={retry}
             />
           </div>

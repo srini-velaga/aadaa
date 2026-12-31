@@ -44,6 +44,7 @@ const flow = {
   cards_to_review: 0,
 };
 
+const LATER = AS_OF.replace(":25:", ":30:");
 /** What fails works the second time, and an import can finish while the page is open. */
 function later(recap: string) {
   return recap === "slow-recap"
@@ -73,7 +74,7 @@ function start(name: string, recap: string) {
         : name === "february"
           ? pace("first")
           : // Worked out again when someone comes back.
-            { ...pace("below")!, as_of: AS_OF.replace(":25:", ":30:") },
+            { ...pace("below")!, as_of: LATER },
     loadRecaps: async () => {
       if (recap === "slow")
         await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -115,7 +116,8 @@ function start(name: string, recap: string) {
       if (recap === "no-flow" && !before) return null;
       if (["no-refresh", "old-flow"].includes(recap) && before === 1)
         return null;
-      return breakdown(before ? later(recap) : recap, interval);
+      const known = breakdown(before ? later(recap) : recap, interval);
+      return before ? { ...known, as_of: LATER } : known;
     },
     loadVendors: async (period, category) =>
       vendors(later(recap), period, category),

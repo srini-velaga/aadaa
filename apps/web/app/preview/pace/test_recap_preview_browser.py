@@ -416,6 +416,22 @@ def test_going_on_before_back_is_there_keeps_the_choice(
     expect(panel).to_have_count(0)
 
 
+def test_a_newer_scene_reads_the_rest_again(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    # The scene fails first, and an import ends before it is asked for again.
+    page.goto(
+        preview_url + "?fixture=failing&recap=importing", wait_until="networkidle"
+    )
+    button(page, "This month").click()
+    went = page.get_by_role("region", name="Where it went")
+    expect(went).to_contain_text("$53.60")
+    button(page, "Try again: Spending this month").click()
+    expect(went).to_contain_text("December so far")
+    expect(went).not_to_contain_text("$53.60")
+
+
 def test_history_says_when_gaps_are_unchecked(
     page: Page,  # noqa: F811
     preview_url: str,  # noqa: F811
