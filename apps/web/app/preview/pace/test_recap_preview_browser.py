@@ -291,6 +291,42 @@ def test_a_refresh_that_arrives_halfway_vouches_for_nothing(
     expect(shown).to_contain_text("52% of income")
 
 
+def test_figures_stay_together_while_offline(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    shown = cash_flow(page, preview_url, "normal")
+    period(page).select_option("2026-11")
+    expect(shown).to_contain_text("52% of income")
+    page.evaluate("window.offline = true")
+    leave_and_return(page)
+    page.wait_for_timeout(300)
+    # Two old answers still belong together.
+    expect(shown).to_contain_text("52% of income")
+    expect(button(page, "Try again: Monthly recap")).to_have_count(0)
+
+
+def test_trying_again_keeps_the_figures(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    shown = cash_flow(page, preview_url, "no-refresh")
+    period(page).select_option("2026-11")
+    expect(shown).to_contain_text("52% of income")
+    leave_and_return(page)
+    again = button(page, "Try again: Monthly recap")
+    expect(again).to_be_visible()
+    page.evaluate("window.offline = true")
+    again.click()
+    expect(again).to_be_visible()
+    expect(shown).to_contain_text("Recorded spending$2,312.00")
+    page.evaluate("delete window.offline")
+    again.click()
+    expect(shown).to_contain_text("52% of income")
+
+
 def test_an_open_category_survives_an_undone_import(
     page: Page,  # noqa: F811
     preview_url: str,  # noqa: F811
@@ -445,3 +481,16 @@ def test_every_state_fits(
         expect(shown).to_contain_text("Shopping refunds$300.00")
     expect(pick_november(page)).to_be_visible()
     fits(page)
+
+
+@pytest.mark.parametrize(("name", "links"), [("normal", 1), ("own-income", 0)])
+def test_income_opens_only_where_one_category_has_all_of_it(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+    name: str,
+    links: int,
+) -> None:
+    shown = cash_flow(page, preview_url, name)
+    expect(shown).to_contain_text("Where it came from")
+    link = shown.get_by_role("link", name="View income transactions")
+    expect(link).to_have_count(links)

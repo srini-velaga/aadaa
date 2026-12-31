@@ -17,8 +17,9 @@ export function useAnswers<T>(
 ) {
   const asked = useRef(new Map<string, number>());
   const [answers, setAnswers] = useState<
-    Record<string, { value: T | null; behind: boolean }>
+    Record<string, { value: T | null; of: number; latest: number }>
   >({});
+  const [tries, countTries] = useState(0);
   // Retry clears a failed answer even when the key and reader stay the same.
   const found = key ? answers[key] : undefined;
   const answer = found?.value;
@@ -30,15 +31,30 @@ export function useAnswers<T>(
       .then((next) => {
         if (asked.current.get(key) === version)
           setAnswers((all) => {
-            const value = next ?? all[key]?.value ?? null;
-            return { ...all, [key]: { value, behind: value !== next } };
+            const old = all[key];
+            const kept = next === null && old?.value != null;
+            return {
+              ...all,
+              [key]: kept
+                ? { ...old, latest: version }
+                : { value: next, of: version, latest: version },
+            };
           });
       });
-  }, [key, read, answer, version]);
+  }, [key, read, answer, version, tries]);
   return {
     answer,
+    /** The version that the answer is about. */
+    of: found?.of ?? version,
     /** Whether a newer one was asked for and could not be read. */
-    behind: found?.behind ?? false,
+    behind: !!found && found.of !== found.latest,
+    /** Asks again, and keeps what is there until then. */
+    again() {
+      if (!key) return;
+      asked.current.delete(key);
+      countTries((n) => n + 1);
+    },
+    /** Asks again as if nothing had been read. */
     retry() {
       if (!key) return;
       asked.current.delete(key);

@@ -50,6 +50,7 @@ export type { Source } from "./requests";
 /** Undefined while they load, and null when they could not be loaded. */
 type KnownRecaps = {
   answer?: Recaps | null;
+  of?: number;
   behind?: boolean;
   retry?: () => void;
 };
@@ -270,7 +271,7 @@ export function View({
   const categories = useCategories();
   const root = useRef<HTMLDivElement>(null);
   const select = useRef<HTMLSelectElement>(null);
-  const { answer, behind, retry } = useAnswers(
+  const { answer, of, behind, again, retry } = useAnswers(
     interval,
     () => source.loadBreakdown(interval),
     version,
@@ -301,10 +302,10 @@ export function View({
   const at = chosen < 0 ? periods.length - 1 : chosen;
   const p = periods[at];
   // Both are read again when someone comes back. If only one arrives, or the month
-  // has changed since, they can be about different transactions.
+  // has changed since, they can be about different transactions. Two old ones still
+  // belong together.
   const apart =
-    behind ||
-    recaps?.behind ||
+    ((behind || recaps?.behind) && of !== recaps?.of) ||
     (!!recaps?.answer &&
       !!answer &&
       recaps.answer.as_of.slice(0, 7) < answer.as_of.slice(0, 7));
@@ -354,7 +355,7 @@ export function View({
   const unreviewed =
     (!spending || panel) && p && recapped === null
       ? () => {
-          if (behind) retry();
+          if (behind) again();
           recaps?.retry?.();
         }
       : undefined;
@@ -505,16 +506,22 @@ export function View({
       source.openTransactions,
       "income",
     );
+    // It shows one category, which is not all income when an own one counts as that too.
+    const all = !categories.some(({ own }) => own === "income");
     return (
       <Lists
         {...sides}
-        incomeLink={{
-          href: link.href,
-          onNavigate: () => {
-            remember();
-            link.onNavigate?.();
-          },
-        }}
+        incomeLink={
+          all
+            ? {
+                href: link.href,
+                onNavigate: () => {
+                  remember();
+                  link.onNavigate?.();
+                },
+              }
+            : undefined
+        }
         selected={selected}
         pick={pick}
       />

@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Trends } from "../../(shell)/trends/trends";
+import { CategoryList, useCategories } from "../../components/category-list";
 import type { OverviewSource } from "../../components/overview/reports";
 import { forecast, purchases } from "../looking-ahead/fixtures";
 import { breakdown, vendors } from "./cash";
@@ -68,6 +69,7 @@ function start(name: string, recap: string) {
     loadRecaps: async () => {
       if (recap === "slow")
         await new Promise((resolve) => setTimeout(resolve, 1500));
+      if ("offline" in window) return null;
       const known = recaps(asked++ ? later(recap) : recap);
       // Read before the month that has just finished.
       return known && recap === "outdated"
@@ -81,9 +83,11 @@ function start(name: string, recap: string) {
     loadBreakdown: async (interval) => {
       if ("slowly" in window)
         await new Promise((resolve) => setTimeout(resolve, 800));
-      return recap === "no-flow" && !read++
-        ? null
-        : breakdown(read++ ? later(recap) : recap, interval);
+      if ("offline" in window) return null;
+      const before = read++;
+      if (recap === "no-flow" && !before) return null;
+      if (recap === "no-refresh" && before === 1) return null;
+      return breakdown(before ? later(recap) : recap, interval);
     },
     loadVendors: async (period, category) =>
       vendors(later(recap), period, category),
@@ -107,7 +111,16 @@ function start(name: string, recap: string) {
 
 function Scene({ name, recap }: { name: string; recap: string }) {
   const [props] = useState(() => start(name, recap));
-  return <Trends {...props} />;
+  const categories = useCategories();
+  // An own category that counts as income, beside the one that is built in.
+  const own = { id: "own", label: "Freelance", spending: false, own: "income" };
+  return recap === "own-income" ? (
+    <CategoryList value={[...categories, own as never]}>
+      <Trends {...props} />
+    </CategoryList>
+  ) : (
+    <Trends {...props} />
+  );
 }
 
 export function Preview() {

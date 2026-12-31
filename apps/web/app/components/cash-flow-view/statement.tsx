@@ -313,8 +313,8 @@ export function Lists({
 }: Selection & {
   left: Line[];
   right: Line[];
-  /** To the income of the same dates. */
-  incomeLink: { href: string; onNavigate: () => void };
+  /** To the income of the same dates, where one link can show all of it. */
+  incomeLink?: { href: string; onNavigate: () => void };
 }) {
   const [went, came] = [right, left].map((side) =>
     side.filter(({ key }) => key !== "net"),
@@ -354,7 +354,7 @@ export function Lists({
                 />
               ))}
             </ul>
-            {came.some(({ category }) => !category) && (
+            {incomeLink && came.some(({ category }) => !category) && (
               <Link
                 prefetch={false}
                 {...incomeLink}
