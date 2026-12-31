@@ -18,6 +18,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     auth,
     choose_settings,
     email_code,
+    open_section,
     profile,
     running,
     sign_in,
@@ -34,6 +35,7 @@ def open_settings(page: Page, url: str, email: str) -> None:
     page.goto(url + "/sign-in")
     sign_in(page, email)
     page.goto(url + "/settings")
+    open_section(page, "Privacy & data")
 
 
 def end_session(page: Page) -> None:
@@ -89,7 +91,8 @@ def test_browser_export_and_deletion(
         start.click()
         expect(code).to_be_focused()
         main.get_by_role("button", name="Cancel").click()
-        expect(main.get_by_role("heading", name="Download your data")).to_be_focused()
+        expect(start).to_be_focused()
+        expect(start).to_have_attribute("aria-expanded", "false")
         start.click()
         page.keyboard.type("000000")
         page.keyboard.press("Enter")
@@ -99,7 +102,7 @@ def test_browser_export_and_deletion(
         with page.expect_download() as download:
             page.keyboard.press("Enter")
         expect(
-            main.get_by_role("region", name="Download your data").get_by_role("status")
+            main.get_by_role("region", name="Download my data").get_by_role("status")
         ).to_contain_text("has started")
         name = download.value.suggested_filename
         assert re.fullmatch(r"aadaa-export-\d{4}-\d\d-\d\d\.zip", name)
@@ -143,7 +146,7 @@ def test_browser_export_and_deletion(
         page.route("**/api/private/v1/me?*", held.append, times=1)
         with page.expect_request("**/api/private/v1/me?*"):
             page.keyboard.press("Enter")
-        page.get_by_role("link", name="Read the privacy policy").click()
+        page.get_by_role("link", name="Privacy policy").click()
         expect(page).to_have_url(url + "/privacy")
         held[0].continue_()
         done = main.get_by_role("heading", name="Your data is being deleted")
@@ -182,7 +185,8 @@ def test_browser_export_and_deletion(
             choose_settings(page)
             expect(main).to_contain_text("asking for the deletion")
             delete = main.get_by_role("button", name="Delete everything", exact=True)
-            expect(delete).to_be_disabled()
+            # Settings opens where the request is.
+            expect(delete).to_have_attribute("aria-disabled", "true")
 
         held.clear()
         page.route("**/api/private/v1/me/confirmations", held.append, times=1)
@@ -190,8 +194,22 @@ def test_browser_export_and_deletion(
         with page.expect_request("**/api/private/v1/me/confirmations"):
             try_to_delete()
         come_back_while_waiting()
+        transactions = main.get_by_role("heading", name="Transactions").first
+        page.get_by_role("link", name="Transactions", exact=True).click()
+        expect(transactions).to_be_attached()
         fail(held.pop())
-        expect(main).to_contain_text("Nothing was deleted")
+        page.wait_for_timeout(300)
+        choose_settings(page)
+        refused = main.get_by_text("Nothing was deleted")
+        expect(refused).to_be_visible()
+        # It was said, so a later visit opens like any other.
+        page.get_by_role("link", name="Transactions", exact=True).click()
+        expect(transactions).to_be_attached()
+        choose_settings(page)
+        expect(main.get_by_role("radio", name="System")).to_be_visible()
+        expect(refused).to_be_hidden()
+        expect(main.get_by_text("Your last deletion did not go")).to_be_visible()
+        open_section(page, "Privacy & data")
         page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()
         with page.expect_request("**/api/private/v1/me?*"):
@@ -210,10 +228,38 @@ def test_browser_export_and_deletion(
         expect(page).to_have_url(url + "/transactions")
         expect(unsure).to_be_focused()
 
-        # Whoever signs in next is neither told about it nor moved to another page.
+        # A refusal after signing out leaves nothing to say about the deletion.
         main.get_by_role("link", name="sign in").click()
         sign_in(page, second)
         choose_settings(page)
+        open_section(page, "Privacy & data")
+        page.route("**/api/private/v1/me?*", held.append, times=1)
+        open_deletion()
+        with page.expect_request("**/api/private/v1/me?*"):
+            try_to_delete()
+        failing = True
+        # Taking a route away would let the request that is held go on.
+        page.route(
+            "**/auth/sign-out",
+            lambda route: fail(route) if failing else route.continue_(),
+        )
+        sign_out(page)
+        expect(waiting).to_be_focused()
+        # A sign-out that failed says so here too.
+        expect(main.get_by_role("alert")).to_contain_text("did not confirm")
+        failing = False
+        main.get_by_role("button", name="Retry").click()
+        expect(main.get_by_role("alert")).to_have_count(0)
+        expect(waiting).to_be_visible()
+        held.pop().fulfill(status=403)
+        expect(page).to_have_url(url + "/sign-in")
+        expect(main.get_by_text("You’re signed out.")).to_be_visible()
+
+        # Whoever signs in next is neither told about it nor moved to another page.
+        page.wait_for_timeout(1100)
+        sign_in(page, second)
+        choose_settings(page)
+        open_section(page, "Privacy & data")
         page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()
         with page.expect_request("**/api/private/v1/me?*"):
@@ -222,32 +268,48 @@ def test_browser_export_and_deletion(
         expect(waiting).to_be_focused()
         page.get_by_role("link", name="Sign in", exact=True).click()
         email_code(page, second)
-        mfa = page.get_by_label("6-digit authenticator code")
+        mfa = page.get_by_label("Authenticator code")
         expect(mfa).to_be_visible()
         with page.expect_response("**/api/private/v1/me?*"):
             held.pop().fulfill(status=202)
         page.wait_for_timeout(500)
         expect(mfa).to_be_visible()
         mfa.fill(MFA_CODE)
-        page.get_by_role("button", name="Verify code").click()
+        page.get_by_role("button", name="Sign in", exact=True).click()
         expect(profile(page)).to_be_visible()
         # The record of this page comes a second later. After the deletion it would be
         # refused, which ends the session.
         with page.expect_response("**/api/private/v1/page-openings"):
             page.goto(url + "/settings")
 
-        page.route("**/api/private/v1/me?*", fail, times=1)
+        open_section(page, "Privacy & data")
+        # Someone who opens another section meanwhile still sees the warning.
+        page.route("**/api/private/v1/me?*", held.append, times=1)
         open_deletion()
-        try_to_delete()
+        with page.expect_request("**/api/private/v1/me?*"):
+            try_to_delete()
+        open_section(page, "Appearance")
+        expect(main.get_by_label(CODE)).to_be_hidden()
+        fail(held.pop())
         warning = main.get_by_role("alert").filter(has_text="could not confirm")
-        expect(warning).to_be_visible()
+        expect(warning).to_be_focused()
+        # Beside that section, where they may have been typing.
+        expect(main.get_by_role("radio", name="System")).to_be_visible()
         page.route("**/api/private/v1/me/confirmations", held.append, times=1)
         with page.expect_request("**/api/private/v1/me/confirmations"):
             try_to_delete()
         expect(main).to_contain_text("asking for the deletion")
         expect(warning).to_be_visible()
+        open_section(page, "Appearance")
         fail(held.pop())
-        expect(main).to_contain_text("not available right now")
+        expect(main.get_by_text("not available right now")).to_be_visible()
+        # Once closed, it opens in place of the others again.
+        privacy = main.get_by_role("heading", name="Privacy & data")
+        privacy.click()
+        expect(warning).to_be_hidden()
+        privacy.click()
+        expect(warning).to_be_visible()
+        expect(main.get_by_role("radio", name="System")).to_be_hidden()
         expect(warning).to_be_visible()
 
         # The request arrives, but its answer never does. A phone must show that beside

@@ -121,12 +121,21 @@ export function describeActiveFilters(
     });
   }
   if (filters.dateFrom || filters.dateTo) {
+    const problem = findDateProblem(filters);
     const from = filters.dateFrom && formatTransactionDate(filters.dateFrom);
     const to = filters.dateTo && formatTransactionDate(filters.dateTo);
     active.push({
       name: "dates",
-      value:
-        from && to ? `${from} to ${to}` : from ? `from ${from}` : `to ${to}`,
+      // Such dates are not in use, so they are not named as if they were.
+      value: problem
+        ? problem === "unfinished"
+          ? "unfinished dates"
+          : "end date before start date"
+        : from && to
+          ? `${from} to ${to}`
+          : from
+            ? `from ${from}`
+            : `to ${to}`,
       cleared: { dateFrom: "", dateTo: "" },
       folded: true,
     });

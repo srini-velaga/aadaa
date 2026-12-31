@@ -193,9 +193,11 @@ def test_text_is_readable(page: Page, path: str, scheme: str) -> None:
         color_scheme="dark" if scheme == "dark" else "light", reduced_motion="reduce"
     )
     page.goto(path, wait_until="networkidle")
+    assert page.evaluate(FAINT) == []
     for summary in page.get_by_role("main").locator("summary:visible").all():
         summary.click()
-    assert page.evaluate(FAINT) == []
+        # In Settings, each one closes the one before it.
+        assert page.evaluate(FAINT) == []
 
 
 def test_the_cash_flow_view_is_readable(page: Page) -> None:
@@ -213,5 +215,7 @@ def test_forced_colors_keep_the_choice_visible(page: Page) -> None:
     page.emulate_media(forced_colors="active", color_scheme="dark")
     page.goto("/settings")
     chosen = page.locator("label").filter(has_text="System")
-    expect(chosen).to_have_css("outline-style", "solid")
+    other = page.locator("label").filter(has_text="Light")
+    edge = "e => getComputedStyle(e).borderTopColor"
+    assert chosen.evaluate(edge) != other.evaluate(edge)
     expect(page.get_by_role("img", name="aadaa").first).to_be_visible()

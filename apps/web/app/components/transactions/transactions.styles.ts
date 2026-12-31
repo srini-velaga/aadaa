@@ -23,6 +23,8 @@ export const SECONDARY_BUTTON_CLASS = `inline-flex min-h-11 cursor-pointer items
 
 export const PRIMARY_BUTTON_CLASS = `inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-action px-5 py-2 text-sm font-medium text-ivory transition-colors hover:bg-ink ${FOCUS} aria-disabled:cursor-progress aria-disabled:bg-muted`;
 
+export const LINK_BUTTON_CLASS = `inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-full px-2 text-sm font-semibold text-action underline underline-offset-4 hover:bg-white ${FOCUS}`;
+
 export const ERROR_BOX_CLASS =
   "flex items-start gap-2 rounded-2xl border border-error bg-danger px-4 py-3 text-sm leading-6 text-error";
 

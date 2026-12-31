@@ -12,6 +12,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     PretendAuth,
     assert_fits,
     auth,
+    open_section,
     running,
     sign_in,
 )
@@ -102,6 +103,7 @@ def test_browser_own_categories(
         expect(detail).to_contain_text("You chose that Shared pot does not count.")
         page.keyboard.press("Escape")
         shot("list-desktop", 1600)
+        page.get_by_role("button", name="Filters", exact=True).click()
         page.get_by_label("Category", exact=True).select_option(label="Pets")
         expect(page.locator("[data-transaction-id]")).to_have_count(3)
 
@@ -134,6 +136,7 @@ def test_browser_own_categories(
         page.unroute("**/v1/categories")
 
         page.goto(url + "/settings")
+        open_section(page, "Categories & rules")
         own = page.get_by_role("region", name="Your own categories")
         rules = page.get_by_role("region", name="Categories you always use")
         items = own.get_by_role("listitem")

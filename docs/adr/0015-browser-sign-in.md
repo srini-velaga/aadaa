@@ -66,8 +66,9 @@ tab. A late answer from Supabase cannot store the session again. Then
 the API's sign-out endpoint ends the session. If the access token has expired by then,
 the browser renews it first. After someone signs out, the page says the session is
 over only when the API confirms it or Supabase says it no longer exists. Otherwise it
-says so and offers a retry with the tokens kept in memory. A confirmed sign-out goes to the
-homepage, or to Settings if there is something to say about a deletion. When the API
+says so and offers a retry with the tokens kept in memory. It starts without asking first. A
+confirmed sign-out goes to the sign-in page, which says so once, unless there is something
+to say about a deletion ([RKI-255](https://linear.app/rkive15/issue/RKI-255)). When the API
 refuses a request for data, as for a session that it finds too old, every tab signs out and
 says that the session ended. Someone whose sign-in is complete, but who has not been given
 their accounts yet, reads that instead, in the tab that asked. Nothing signs in again by itself.
@@ -78,7 +79,9 @@ says that the session ended.
 **Sign-in takes the place of a private page.** Signed out, a private address shows the
 sign-in step instead of the page and the app's menu, and signing in shows that page. So no
 return address is passed along that someone could point at another site. The homepage's
-sign-in ends on Overview. The server can't see who is signed in, so a short script in the
+sign-in ends on Overview, and so does its address for someone who is signed in. Only a first
+setup ends on a page of its own, because someone who has not been given their accounts yet
+would be signed out anywhere else. The server can't see who is signed in, so a short script in the
 homepage sends a signed-in browser to Overview before anything is drawn. The menu keeps its
 place, unseen, until the browser has looked for a session ([RKI-106](https://linear.app/rkive15/issue/RKI-106)).
 

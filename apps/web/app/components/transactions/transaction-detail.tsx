@@ -32,6 +32,7 @@ import {
   formatTransactionAmount,
   formatTransactionDate,
   isLeftOut,
+  transactionName,
 } from "./transactions.format";
 import { SECONDARY_BUTTON_CLASS } from "./transactions.styles";
 import type {
@@ -141,6 +142,7 @@ export function TransactionDetail({
   const pressedBackdropRef = useRef(false);
   const exclusion = describeExclusion(transaction, accounts, categories);
   const sign = transactionSign(transaction, accounts, categories, other);
+  const name = transactionName(transaction, sign);
   const { unlinkedCard } = transaction;
   // Only what counts as spending can be expected again.
   const canRepeat =
@@ -182,7 +184,7 @@ export function TransactionDetail({
             id={`${id}-title`}
             className="min-w-0 font-semibold text-2xl tracking-tight"
           >
-            {transaction.merchant ?? "Unknown merchant"}
+            {name}
           </h2>
           <button
             type="button"
@@ -234,6 +236,9 @@ export function TransactionDetail({
           <Fact term="Account">
             {accountName(transaction.accountId, accounts)}
           </Fact>
+          {transaction.merchant && transaction.merchant !== name ? (
+            <Fact term="Original bank description">{transaction.merchant}</Fact>
+          ) : null}
           <Fact term="Original category">
             {categoryLabel(startingCategory(transaction), categories)}{" "}
             {transaction.automaticCategory ? <AutoMark /> : null}

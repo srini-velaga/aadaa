@@ -14,7 +14,7 @@ export default function SignInMethods({
   supported: boolean;
 }) {
   return (
-    <div className="mb-4 wrap-anywhere [&>section:first-child]:mt-0">
+    <div className="space-y-8">
       {passkeys && <Passkeys session={session} supported={supported} />}
       <Authenticators actions={session.authenticators} />
     </div>

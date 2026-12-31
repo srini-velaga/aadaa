@@ -307,5 +307,5 @@ def test_browser_asks_for_a_person_before_a_code(
         sent = json.loads(asked.value.post_data or "{}")
         assert sent["gotrue_meta_security"] == {"captcha_token": "synthetic-token"}
         expect(question).to_be_hidden()
-        expect(page.get_by_label("Code from the email")).to_be_visible()
+        expect(page.get_by_label("Email code")).to_be_visible()
         assert refused == []

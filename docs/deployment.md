@@ -226,8 +226,8 @@ branch, so a branch from before it needs an update from main first.
 ## Check it
 
 - The homepage opens at the site's address, and **Try the demo** opens Overview.
-- Overview shows net worth, Trends shows spending, and **Check API** in Settings says it is
-  online.
+- Overview shows net worth and Trends shows spending, so the website reaches the API.
+- `API_ADDRESS/health` returns 200.
 - `API_ADDRESS/v1/accounts` returns 401.
 - `API_ADDRESS/v1/demo/overview` returns data.
 - `/preview/charts` on the site returns 404.
@@ -276,10 +276,11 @@ cannot publish to it.
 Until they set up an authenticator, anyone who can read their email could do it first.
 So arrange a time and create their user under **Authentication → Users** with **Create new
 user**, a random password that nobody keeps, and **Auto Confirm User**. Send them to
-`/sign-in` on the private site and stay in touch until they see **You are signed in**. If
-no code arrives, it may be in their spam folder. They should stop there, because opening a
-page without access signs them out and says "You don't have access yet". Then check in the
-SQL editor that the account has only the authenticator they just added:
+`/sign-in` on the private site and stay in touch until they see **You’re ready**. If
+no code arrives, it may be in their spam folder. They should stop there, as the page tells
+them, because opening a page without access signs them out and says "You don't have access
+yet". Then check in the SQL editor that the account has only the authenticator they just
+added:
 
 ```sql
 SELECT u.email, f.friendly_name, f.factor_type, f.status, f.created_at
@@ -296,7 +297,7 @@ make db-invite ENV_FILE=.env.private USER_ID=USER_ID
 
 Go on only once it prints "They can use the app now." Any answer but `yes` changes nothing.
 They may have to sign in again, which now opens Overview. Ask them to open the profile
-button, then **Settings**, and **Add a backup**.
+button, then **Settings**, **Sign-in methods** and **Add a backup**.
 
 ### Reset a lost authenticator
 

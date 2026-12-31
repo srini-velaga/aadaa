@@ -133,13 +133,18 @@ export function transactionSign(
       )?.name;
       const own = accounts?.find((a) => a.id === transaction.accountId)?.name;
       const direction = amountDirection(amount);
-      let label =
-        exclusion.kind === "card_payment" ? "Card payment" : "Own transfer";
+      let named: string | undefined;
       if (other && own && name)
-        label = direction === "out" ? `${own} to ${name}` : `${name} to ${own}`;
+        named = direction === "out" ? `${own} to ${name}` : `${name} to ${own}`;
       else if (!other && name && (direction === "in" || direction === "out"))
-        label = direction === "in" ? `From ${name}` : `To ${name}`;
-      return { Icon: ArrowRightLeft, label };
+        named = direction === "in" ? `From ${name}` : `To ${name}`;
+      return {
+        Icon: ArrowRightLeft,
+        label:
+          named ??
+          (exclusion.kind === "card_payment" ? "Card payment" : "Own transfer"),
+        namesAccount: named !== undefined,
+      };
     }
   }
 }
