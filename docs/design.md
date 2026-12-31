@@ -121,7 +121,9 @@ Net worth is the only headline. How much of the page it takes follows from what 
 
 | What is known | What the scene shows |
 | --- | --- |
-| Nothing to count | “Start with an account” and “Add account”. With only archived accounts “No active accounts”, and a way to restore one. Never say either while the accounts load or after they failed |
+| No account and no bank | The [welcome](#the-first-visit) |
+| Only archived accounts | “No active accounts”, with “Add account” and a way to restore one |
+| No balance yet | What is [on its way](#the-first-visit), or the spending from a file. Never a zero |
 | One day, or fewer than 14 days | The amount, the date and the coverage. “Tracking balances since Dec 26” once there is more than one day |
 | 14 days up to two months | The same with a low landscape, day by day |
 | Three months or more | The full landscape and the choice of a [period](#period). A line that never moved stays low |
@@ -135,6 +137,17 @@ Net worth is the only headline. How much of the page it takes follows from what 
 - What is below the summary waits for its first answer, also when that is a failure, because its height is not known before. Then nothing moves.
 
 Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. Only text about twice as large takes their place there. A gap or a selected period never moves the artwork.
+
+### The first visit
+
+The [first visit](../apps/web/app/components/overview/first-visit.tsx) is a state of Overview and has no address, steps or questions of its own. It follows from the accounts and banks that exist, so it can't be finished or missed.
+
+- Someone without an account or a bank sees “Welcome to aadaa” over a landscape without data, and the three ways to add an account at once. When no bank can be connected, that way says why and the others stay. Accounts or banks that load, fail or wait for an answer never look like a first visit.
+- “Maybe later” leaves “Nothing here yet” with “Add account”. That is remembered in the tab's memory only, until the page is loaded again or someone signs out, so nothing more is stored about anyone.
+- A bank that has just connected says “Harbor Bank connected” and that the first balances are on the way. Its rows say “Updating…”. Each balance shows as soon as it is here, and “Rewards Card balance pending” names what is still missing. People can leave meanwhile.
+- A file brings transactions without a balance: “Imported spending” and “No balance supplied” in the scene, and “Balance unknown” in the row. Spending is never called a balance or net worth.
+- One account that has no history yet names its own figure, such as “Cash balance” or “Credit card balance owed”, with “Updated by hand · Today” when a person typed it.
+- Nothing here depends on how old the sign-up is. As soon as the usual Overview has something to say, it shows.
 
 ### The accounts sheet
 

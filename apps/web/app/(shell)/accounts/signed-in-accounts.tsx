@@ -24,7 +24,12 @@ import { TILE_CLASS } from "../../components/transactions/transactions.styles";
 import { Rewards } from "../../components/card-rewards/rewards";
 import { rewardsSource } from "./rewards";
 import type { Session } from "../../session/session";
-import { BankConnections, shownBanks, useBanks } from "./bank-connections";
+import {
+  BankConnections,
+  shownBanks,
+  useBanks,
+  whyNoBank,
+} from "./bank-connections";
 import { isOver } from "./bank-state";
 import { bankSource } from "./banks";
 import { ignoreEnded } from "./plaid-steps";
@@ -140,6 +145,25 @@ export default function SignedInAccounts({
     knownStates.current = states;
   }, [states]);
 
+  // Before the first balance Overview tells what the banks are doing.
+  const { setBanks } = sheet;
+  const list = banks.banks;
+  const refusal = whyNoBank(banks);
+  // It also ends without anything new in the list, when a sign-in was refused.
+  const [, setEnded] = useState(0);
+  const { setConnecting } = sheet;
+  const connecting = useCallback(
+    (on: boolean) => {
+      setConnecting(on);
+      setEnded((n) => n + 1);
+    },
+    [setConnecting],
+  );
+  const expected = bank.mayConnect();
+  useEffect(() => {
+    setBanks({ list, refusal, expected });
+  }, [setBanks, list, refusal, expected]);
+
   const { status, say, archive, restore } = useArchiving(source);
   const actions = {
     ...source,
@@ -210,7 +234,7 @@ export default function SignedInAccounts({
           }}
           titleRef={titleRef}
           target={sheet.target}
-          onConnecting={sheet.setConnecting}
+          onConnecting={connecting}
           source={bank}
           accounts={rows}
           renderAccount={(account) => (

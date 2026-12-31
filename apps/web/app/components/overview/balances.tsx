@@ -2,6 +2,7 @@
 
 import type { components } from "@finance/api-client";
 import { Plus } from "lucide-react";
+import type { ComponentProps } from "react";
 import { AccountsLink, useAccountsSheet } from "../accounts/sheet-state";
 import { PRIMARY_BUTTON_CLASS } from "../transactions/transactions.styles";
 import {
@@ -26,29 +27,22 @@ function NoAccounts({
   signedIn,
   warnings,
 }: {
-  /** Null when nobody knows, so that a failure never looks like a first visit. */
+  /** Null when nobody knows, for example because the banks could not be read. */
   archived: boolean | null;
   signedIn: boolean;
 } & Pick<Overview, "warnings">) {
   const sheet = useAccountsSheet();
-  const first = archived === false;
   return (
     <NetWorthFrame>
       <div className="space-y-3">
         <h2 className="text-3xl font-extrabold tracking-tight">
-          {!first
-            ? "No active accounts"
-            : signedIn
-              ? "Start with an account"
-              : "No accounts yet"}
+          {archived === false ? "No accounts yet" : "No active accounts"}
         </h2>
         {signedIn && (
           <p>
-            {first
-              ? "Add your first account to see your money in one place."
-              : archived
-                ? "Your accounts are archived. Add one, or bring one back."
-                : "Add one to see your money in one place."}
+            {archived
+              ? "Your accounts are archived. Add one, or bring one back."
+              : "Add one to see your money in one place."}
           </p>
         )}
         <PossibleCopies warnings={warnings} />
@@ -63,7 +57,7 @@ function NoAccounts({
               Add account
             </button>
           )}
-          {!first && (
+          {archived !== false && (
             <AccountsLink className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">
               {!signedIn
                 ? "Account details"
@@ -107,12 +101,14 @@ function AboutTheEstimate({
 function missingFrom(
   { unavailable, unsupported }: Overview["coverage"],
   accounts: AccountNames,
+  arriving?: ReadonlySet<string>,
 ) {
   const count = unavailable.length + unsupported.length;
   if (count > 1) return `${count} accounts are not included`;
   const id = [...unavailable, ...unsupported][0];
   const name = accounts?.find((account) => account.id === id)?.name;
   if (!name) return "1 account is not included";
+  if (arriving?.has(id)) return `${name} balance pending`;
   return unsupported.length ? `${name} is not in USD` : `${name} unavailable`;
 }
 
@@ -122,6 +118,8 @@ export function Balances({
   archived,
   signedIn = false,
   tall,
+  only,
+  arriving,
 }: {
   report: FittedOverview;
   accounts: AccountNames;
@@ -132,6 +130,9 @@ export function Balances({
   archived?: boolean | null;
   signedIn?: boolean;
   tall?: boolean;
+  only?: ComponentProps<typeof NetWorth>["only"];
+  /** The accounts whose first balance is on its way. */
+  arriving?: ReadonlySet<string>;
 }) {
   if (report.coverage.total === 0 && archived === undefined)
     return <NetWorth />;
@@ -153,7 +154,9 @@ export function Balances({
     <Coverage
       report={estimate ? { ...report, warnings } : report}
       accounts={accounts}
-      summary={partial ? missingFrom(coverage, accounts) : "About this total"}
+      summary={
+        partial ? missingFrom(coverage, accounts, arriving) : "About this total"
+      }
     >
       <p>
         {partial
@@ -168,6 +171,7 @@ export function Balances({
       <NetWorth
         report={report}
         tall={tall}
+        only={only}
         missing={
           partial
             ? (estimate) => (

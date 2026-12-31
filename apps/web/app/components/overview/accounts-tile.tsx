@@ -69,8 +69,11 @@ function described({ kind, balance }: Account) {
   return `${label} · ${direction === "in" ? "Owed" : "Credit in your favor"}`;
 }
 
-function amountOf({ kind, balance }: Account) {
+function amountOf({ kind, balance, source }: Account, arriving: boolean) {
   const amount = balance?.amount ?? null;
+  if (amount === null && arriving) return "Updating…";
+  // Nobody else can fill it in.
+  if (amount === null && source === "manual") return "Balance unknown";
   return money(
     amount && isDebt(kind) ? amount.replace(/^-/, "") : amount,
     balance?.currency,
@@ -93,8 +96,10 @@ function AccountRow({
   account,
   exceptions,
   links,
+  arriving,
 }: {
   account: Account;
+  arriving: boolean;
   exceptions: string[];
   links: AccountLinks;
 }) {
@@ -104,7 +109,7 @@ function AccountRow({
       icon={<AccountIcon kind={kind} />}
       name={name}
       about={[described(account), ...exceptions].join(" · ")}
-      amount={amountOf(account)}
+      amount={amountOf(account, arriving)}
       tone={balance?.amount == null ? "text-muted" : ""}
       arrow
     />
@@ -165,8 +170,11 @@ export function AccountsTile({
   report,
   links,
   signedIn,
+  arriving,
 }: {
   accounts: readonly Account[];
+  /** Those whose first balance is on its way. */
+  arriving?: ReadonlySet<string>;
   /** Null when the total is not known. */
   report: Schema["Overview"] | null;
   links: AccountLinks;
@@ -206,7 +214,12 @@ export function AccountsTile({
       ].filter((text) => typeof text === "string");
       return (
         <li key={id}>
-          <AccountRow account={account} exceptions={exceptions} links={links} />
+          <AccountRow
+            account={account}
+            exceptions={exceptions}
+            links={links}
+            arriving={!!arriving?.has(id)}
+          />
         </li>
       );
     });
