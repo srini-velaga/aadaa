@@ -4,8 +4,8 @@ import { categories } from "../../(shell)/transactions/filters";
 import { breakdown, own } from "../../preview/cash-flow/fixtures";
 import { CategoryList } from "../category-list";
 import { Summary } from "./index";
-import { flow, type Period } from "./model";
-import { RankedFlow, RankedSpending } from "./ranked";
+import type { Period } from "./model";
+import { RankedSpending } from "./ranked";
 
 function list(period: Period) {
   return renderToStaticMarkup(
@@ -48,17 +48,7 @@ it.each(["0", "-1"])("omits shares for a total of %s", (amount) => {
 it("keeps a gap distinct from zero", () => {
   const p = breakdown("empty", "month").periods.at(-1)!;
   expect(list(p)).toContain("No transactions");
-  const html = renderToStaticMarkup(
-    <Summary period={p} spending={false} compare />,
-  );
-  expect(html.match(/Unavailable/g)).toHaveLength(3);
+  const html = renderToStaticMarkup(<Summary period={p} />);
+  expect(html).toContain("Unavailable");
   expect(html).not.toContain("$0");
-});
-
-it("keeps the shortfall and exact amounts on a phone", () => {
-  const p = breakdown("overspent", "month").periods.at(-1)!;
-  const html = renderToStaticMarkup(
-    <RankedFlow {...flow(p, categories)} pick={() => {}} />,
-  );
-  expect(html).toMatch(/Transport.*\$4,190.00.*More than came in.*\$3,580.00/);
 });

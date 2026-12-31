@@ -8,6 +8,7 @@ import {
   toPlotNumber,
 } from "../charts/charts-format";
 import { money, signed } from "../overview/format";
+import { addMonths } from "../overview/period";
 import {
   amountDirection,
   categoryLabel,
@@ -15,7 +16,16 @@ import {
 import type { TransactionCategoryOption } from "../transactions/transactions.types";
 
 type Schema = components["schemas"];
-export type Period = Schema["BreakdownPeriod"];
+export type Interval = Schema["Interval"];
+export type Recaps = Schema["Recaps"];
+export type Recap = Recaps["months"][number];
+type Before = NonNullable<Schema["BreakdownPeriod"]["before"]>;
+type Newer = "income" | "income_change" | "net_change";
+/** An API that is older than the website leaves the newest fields out. */
+export type Period = Omit<Schema["BreakdownPeriod"], "late" | "before"> & {
+  late?: Schema["BreakdownPeriod"]["late"];
+  before: (Omit<Before, Newer> & Partial<Pick<Before, Newer>>) | null;
+};
 export type Vendor = Schema["SpentVendor"];
 export type Categories = readonly TransactionCategoryOption[];
 export type Line = {
@@ -61,8 +71,37 @@ export function periodName(period: string, brief = false) {
   const name = part.startsWith("Q") ? part : dateLabel(period + "-01", "long");
   return brief ? name : name + " " + year;
 }
+export function intervalOf(period: string): Interval {
+  const [, part] = period.split("-");
+  return !part ? "year" : part.startsWith("Q") ? "quarter" : "month";
+}
+/** Whether it still goes on, so that its figures are those so far. */
+export const goesOn = (p: Pick<Period, "end">, asOf: string) =>
+  p.end > asOf.slice(0, 10);
+const days = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+/** The first and the last day that it has by now. */
+export function dates(p: Pick<Period, "start" | "end">, asOf: string) {
+  const last = new Date(p.end);
+  last.setUTCDate(last.getUTCDate() - 1);
+  const today = new Date(asOf.slice(0, 10));
+  const start = new Date(p.start);
+  const until = today < last && today >= start ? today : last;
+  return days.formatRange(start, until).replace(/\s–\s/, "–");
+}
 export function suffix(p: Period, asOf: string) {
   return p.end > asOf.slice(0, 10) ? "so far" : p.partial ? "(partial)" : "";
+}
+function firstDay(period: string) {
+  const [year, part] = period.split("-");
+  const month = part?.startsWith("Q")
+    ? String(1 + 3 * (Number(part[1]) - 1)).padStart(2, "0")
+    : (part ?? "01");
+  return year + "-" + month + "-01";
 }
 export function comparison({
   before,
@@ -75,11 +114,7 @@ export function comparison({
   const sameYear = before.period.slice(0, 4) === start.slice(0, 4);
   if (before.end >= start)
     return { prefix: "in", name: periodName(before.period, sameYear) };
-  const [year, part] = before.period.split("-");
-  const month = part?.startsWith("Q")
-    ? String(1 + 3 * (Number(part[1]) - 1)).padStart(2, "0")
-    : (part ?? "01");
-  const first = year + "-" + month + "-01";
+  const first = firstDay(before.period);
   const end = new Date(before.end);
   end.setUTCDate(end.getUTCDate() - 1);
   const last = end.toISOString().slice(0, 10);
@@ -88,7 +123,7 @@ export function comparison({
   const days = dayLabel(first) + (last === first ? "" : " to " + to);
   return {
     prefix: last === first ? "on" : "from",
-    name: days + (sameYear ? "" : ", " + year),
+    name: days + (sameYear ? "" : ", " + first.slice(0, 4)),
   };
 }
 
@@ -161,6 +196,77 @@ export function categoryAmount(p: Period, key: string) {
   return p.spending === null ? null : (categoryRow(p, key)?.amount ?? "0");
 }
 
+/**
+ * What can be said about a period. A finished month follows its review (ADR 0052), and so
+ * does a longer period with its finished months. For any other, an account that begins
+ * within it leaves open what was kept.
+ */
+export function standing(p: Period, recaps?: Recaps | null) {
+  const months = recaps?.months ?? [];
+  const between = (start: string, end: string) =>
+    months.filter(({ month }) => month + "-01" >= start && month + "-01" < end);
+  /** Finished months without any transaction. Only those have no recap. */
+  const without = (start: string, end: string) => {
+    const found: string[] = [];
+    const oldest = months.at(-1)?.month;
+    const now = recaps?.as_of.slice(0, 7) ?? "";
+    let month = start.slice(0, 7);
+    while (oldest && month + "-01" < end && month < now) {
+      if (month > oldest && !months.some((each) => each.month === month))
+        found.push(month);
+      month = addMonths(month, 1);
+    }
+    return found;
+  };
+  const incomplete = (month: Recap) =>
+    month.missing.length > 0 || month.unsaved || month.other_currencies;
+  const at = months.findIndex(({ month }) => month === p.period);
+  const recap = at < 0 ? undefined : months[at];
+  const within = between(p.start, p.end);
+  const earlier = p.before
+    ? between(firstDay(p.before.period), p.start)
+    : undefined;
+  /** The accounts that a finished month has a gap from. */
+  const missing = [...new Set(within.flatMap((month) => month.missing))];
+  const empty = p.net === null ? [] : without(p.start, p.end);
+  const known =
+    p.net !== null &&
+    !missing.length &&
+    !empty.length &&
+    (!!recap || !p.late?.length);
+  // The oldest one was never compared there, so it says nothing about this.
+  const apart = !!recap && !recap.change && at < months.length - 1;
+  return {
+    recap,
+    before: at < 0 ? undefined : months[at + 1],
+    missing,
+    empty,
+    known,
+    comparable:
+      known &&
+      !!earlier &&
+      !apart &&
+      ![...within, ...earlier].some(incomplete) &&
+      !without(firstDay(p.before!.period), p.start).length,
+  };
+}
+
+/** Income and what was left over beside the period before. Null where not known. */
+export function incomeBefore(p: Period, previous?: Period, recap?: Recap) {
+  if (!p.before) return null;
+  const { income, income_change: change, net_change: net } = p.before;
+  if (income != null && change != null && net != null)
+    return { income, change, net };
+  // An older API has it only for a finished month.
+  if (income === undefined && recap?.change && previous?.income != null)
+    return {
+      income: previous.income,
+      change: recap.change.income,
+      net: recap.change.kept,
+    };
+  return null;
+}
+
 function fold(rows: Line[], limit: number, key: string, fill: string) {
   const sorted = rankByAmount(rows);
   if (sorted.length <= limit) return sorted;
@@ -222,6 +328,55 @@ export function flow(p: Period, categories: Categories) {
     });
   }
   return { left, right };
+}
+
+const sum = (amounts: string[]) => (amounts.length ? addAmounts(amounts) : "0");
+
+/** The totals of `flow`, for one ribbon each. Null where there is nothing to draw. */
+export function totals(p: Period) {
+  const part = (amounts: string[], out: boolean) =>
+    magnitude(
+      sum(
+        amounts.filter(
+          (amount) => amountDirection(amount) === (out ? "out" : "in"),
+        ),
+      ),
+    );
+  const sources = p.sources.map((source) => source.amount);
+  const categories = p.categories.map((category) => category.amount);
+  const paid = part(sources, false);
+  const spent = part(categories, false);
+  if (p.net === null || !nonzero(paid) || !nonzero(spent)) return null;
+  const refunded = part(categories, true);
+  const taken = part(sources, true);
+  const short = p.net.startsWith("-");
+  const gray = palette["on-ink-other"];
+  const line = (key: string, name: string, amount: string, fill: string) => ({
+    key,
+    name,
+    amount,
+    fill,
+  });
+  const some = (lines: Line[]) => lines.filter(({ amount }) => nonzero(amount));
+  return {
+    /** Whether the ribbons have the same income and spending as the totals. */
+    exact: !nonzero(refunded) && !nonzero(taken),
+    left: some([
+      line("refunds", "Refunds", refunded, gray),
+      line("income", "Income", paid, palette.mint),
+      line("shortfall", "Shortfall", short ? magnitude(p.net) : "0", gray),
+    ]),
+    right: some([
+      line(
+        "spending",
+        nonzero(refunded) ? "Spent before refunds" : "Spending",
+        spent,
+        palette["on-ink-spending"],
+      ),
+      line("taken", "Income taken back", taken, gray),
+      line("kept", "Kept", short ? "0" : p.net, palette.mint),
+    ]),
+  };
 }
 
 function byChange<T extends { change: string | null }>(items: T[]) {

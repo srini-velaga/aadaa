@@ -1,6 +1,7 @@
 import type { components } from "@finance/api-client";
-import type { Period, Vendor } from "../../components/cash-flow-view/model";
+import type { Vendor } from "../../components/cash-flow-view/model";
 type Schema = components["schemas"];
+type Period = Schema["BreakdownPeriod"];
 export const own = {
   id: "a0000000-0000-4000-8000-000000000001",
   own: "spending",
@@ -29,6 +30,17 @@ function period(
             fixture === "unfinished" && label === "2025-12"
               ? "2025-11-13"
               : start,
+          income: "2600",
+          income_change: refunds ? "-100" : "0",
+          net_change: older
+            ? "0"
+            : more
+              ? "-4110"
+              : many
+                ? "-160"
+                : refunds
+                  ? "180"
+                  : "10",
           spending: "2070",
           change: older
             ? "0"
@@ -54,6 +66,7 @@ function period(
     start,
     end,
     partial: fixture === "unfinished",
+    late: [],
     before,
     income: empty ? null : refunds ? "2500" : "2600",
     spending: empty
