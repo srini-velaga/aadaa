@@ -280,6 +280,7 @@ export function View({
     empty: string[];
     known: boolean;
     unchecked: boolean;
+    held?: { compare: boolean; waiting: boolean };
   }>();
   const [comparing, setCompare] = useState(target?.compare ?? false);
   const [opened, setPanel] = useState<Line>();
@@ -336,7 +337,20 @@ export function View({
     (!!recaps?.answer &&
       !!answer &&
       recaps.answer.as_of.slice(0, 7) < answer.as_of.slice(0, 7));
-  const recapped = recaps?.answer && apart ? null : recaps?.answer;
+  // One of them is still on its way, so nothing can be said with the other one yet.
+  const coming =
+    !!recaps?.answer &&
+    recaps.of !== undefined &&
+    of !== recaps.of &&
+    !behind &&
+    !recaps.behind;
+  const recapped = !recaps?.answer
+    ? recaps?.answer
+    : apart
+      ? null
+      : coming
+        ? undefined
+        : recaps.answer;
   const stood = p
     ? standing(p, recapped)
     : {
@@ -352,7 +366,7 @@ export function View({
   const reviewed = !!p && (interval !== "month" || !goesOn(p, answer!.as_of));
   const unchecked = reviewed && recapped === null;
   const known = stood.known && !unchecked;
-  const asking = !!recaps && recaps.answer === undefined;
+  const asking = !!recaps && (coming || recaps.answer === undefined);
   // Without the recaps nobody knows whether the month before has a gap.
   const comparable = stood.comparable && recapped !== null;
   // Keep the last named result above the loading status until the new one arrives.
@@ -375,6 +389,8 @@ export function View({
   const compare = !spending && comparing && canCompare;
   const waiting =
     !spending && asking && !!p && (reviewed || toRecap || comparing);
+  // What is kept on screen stays as it was, also what it did not say.
+  const held = answer ? { compare, waiting } : previous?.held;
   const sides =
     p && !compare && !spending ? flow(p, categories) : { left: [], right: [] };
   // The rows of a group can have changed since it was opened.
@@ -427,7 +443,7 @@ export function View({
   }
   /** Until the periods of another length are there. */
   function keepShown() {
-    if (result?.period) setPrevious({ ...result, period: result.period });
+    if (result?.period) setPrevious({ ...result, period: result.period, held });
   }
   function changeInterval(value: Interval) {
     if (value === interval) return;
@@ -813,7 +829,7 @@ export function View({
             {spending
               ? result?.period && <Summary period={result.period} />
               : result &&
-                !waiting &&
+                !held?.waiting &&
                 (result.period?.net != null && !result.known ? (
                   <Headline
                     period={result.period}
@@ -827,7 +843,7 @@ export function View({
                     numbers="always"
                   />
                 ) : (
-                  <FullHeadline p={result.period} compare={compare} />
+                  <FullHeadline p={result.period} compare={!!held?.compare} />
                 ))}
           </section>
           {!answer || waiting ? (

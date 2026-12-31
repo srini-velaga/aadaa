@@ -224,6 +224,21 @@ def test_a_gap_is_compared_with_nothing(
     expect(dialog).to_contain_text("November 2026")
     expect(dialog).to_contain_text("Recorded spending")
     expect(dialog).to_contain_text("Q4 2026")
+    # The same goes for a comparison that was asked for and could not be made.
+    page.evaluate("() => { delete window.slowly }")
+    button(dialog, "Month").click()
+    for _ in range(2):
+        button(dialog, "Earlier").click()
+    button(dialog, "Compare").click()
+    expect(dialog).to_contain_text("Nothing earlier to compare with")
+    for _ in range(2):
+        button(dialog, "Later").click()
+    expect(dialog).to_contain_text("kept")
+    page.evaluate("() => { window.slowly = 800 }")
+    button(dialog, "Year").click()
+    expect(dialog).to_contain_text("December 2026")
+    expect(dialog).to_contain_text("kept")
+    expect(dialog).not_to_contain_text("spent than")
 
 
 def test_a_first_day_shows_no_zero_and_no_recap(
@@ -551,3 +566,22 @@ def test_the_link_to_the_recap_shows_a_month(
     page.evaluate("location.hash = '#review'")
     expect(period(page)).to_have_value("2026-11")
     expect(button(page, "Month")).to_have_attribute("aria-pressed", "true")
+
+
+def test_a_period_from_two_readings_ago_waits(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    shown = cash_flow(page, preview_url, "slow-recap")
+    button(page, "Quarter").click()
+    for _ in range(2):
+        leave_and_return(page)
+        page.clock.run_for(6_000)
+    page.evaluate("window.slowly = 5_000")
+    button(page, "Month").click()
+    period(page).select_option("2026-11")
+    expect(shown).to_contain_text("Loading")
+    expect(shown).not_to_contain_text("You kept")
+    page.clock.run_for(6_000)
+    expect(shown).to_contain_text("Partial coverage")
