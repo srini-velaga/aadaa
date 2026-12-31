@@ -333,7 +333,8 @@ function Views({
       if (window.location.pathname !== PAGE) return;
       const place = state?.investment;
       // "Skip to main content" makes an entry too. It is of the view that was open.
-      if (place === undefined && window.location.hash) {
+      // One that was loaded with it has a state from Next.js, and opened on the start.
+      if (!state && window.location.hash) {
         if (routed.current)
           window.history.replaceState(
             { ...routed.current, ...entryOf(shown.current) },

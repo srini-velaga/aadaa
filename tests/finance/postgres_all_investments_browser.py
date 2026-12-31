@@ -170,6 +170,18 @@ def test_browser_all_investments(
         page.go_forward()
         expect(scene).to_contain_text("$33,000.00")
 
+        # A page that was opened with that link's address starts on all of them.
+        page.goto(url + "/overview")
+        page.goto(url + "/investments#main-content")
+        expect(scene).to_contain_text("$33,000.00")
+        picker.select_option(label="Retirement")
+        expect(retirement).to_contain_text("$21,000.00")
+        page.go_back()
+        expect(scene).to_contain_text("$33,000.00")
+        expect(picker).to_have_value("")
+        page.goto(url + "/overview")
+        page.goto(url + "/investments")
+
         # A price goes missing. The gap is told, and never given to the holding.
         save(admin, BROKERAGE, "600", *shares, (ESTATE, 15, None), hour=22)
         page.reload()

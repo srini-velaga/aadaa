@@ -30,7 +30,7 @@ function emptyText(data: InvestmentsData, holdings: readonly Holding[]) {
     const from = data.institution
       ? `${data.institution} reported`
       : "This account has";
-    return `${from} a balance without a list of holdings.${data.currency === "USD" ? " The full balance is counted." : ""}`;
+    return `${from} a balance without a list of holdings.`;
   }
   if (holdings.length > 1) return null;
   if (data.cash === null)

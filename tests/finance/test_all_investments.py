@@ -228,6 +228,12 @@ def test_gaps_are_named_and_never_zero() -> None:
     assert rows(result.positions) == [("US stocks", 1, 100, 1)]
 
 
+def test_a_missing_balance_in_another_currency_changes_nothing() -> None:
+    accounts = [account(BROKERAGE, "200"), account(THIRD, None, "EUR")]
+    listed = [snapshot(BROKERAGE, held(STOCKS, "1", "100"))]
+    assert combine_holdings(OWNER, accounts, listed).coverage == Fraction(1, 2)
+
+
 def test_balances_without_holdings_still_make_a_total() -> None:
     accounts = [account(BROKERAGE, "12000"), account(RETIREMENT, "21000")]
     result = combine_holdings(OWNER, accounts, [])

@@ -379,11 +379,13 @@ def combine_holdings(
             return None
         return Fraction(value.amount) / base
 
+    # One in another currency is left out in any case.
+    unknown = any(a.currency == "USD" and a.balance is None for a in accounts)
     return CombinedHoldings(
         reported=reported,
         valued=valued,
         # Without one account's value, the total says nothing about its holdings.
-        coverage=(None if reported.unavailable else _coverage(valued, reported.total)),
+        coverage=None if unknown else _coverage(valued, reported.total),
         positions=tuple(replace(p, share=share(p.value)) for p in positions),
         cash=tuple(cash),
         cash_total=cash_total,
