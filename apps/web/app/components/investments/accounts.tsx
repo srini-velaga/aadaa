@@ -365,6 +365,13 @@ function Views({
   const picker = useRef<HTMLSelectElement>(null);
   function open(id: string | null) {
     if (id === view.id) return;
+    // The skip link can have made this entry before the page was there to mark it.
+    const entry = window.history.state;
+    if (entry?.investment === undefined)
+      window.history.replaceState(
+        { ...routed.current, ...entry, ...entryOf(view.id) },
+        "",
+      );
     window.history.pushState(
       entryOf(id),
       "",

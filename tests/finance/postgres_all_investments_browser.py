@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 from financial_core.accounts import Money
 from financial_core.investments import HoldingsSnapshot, Position, Security
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, Route, expect, sync_playwright
 from postgres import add_account, admin  # noqa: F401
 from postgres_sign_in_browser import (  # noqa: F401
     USERS,
@@ -179,6 +179,22 @@ def test_browser_all_investments(
         page.go_back()
         expect(scene).to_contain_text("$33,000.00")
         expect(picker).to_have_value("")
+        # The same when the link was used before the accounts were there.
+        page.goto(url + "/overview")
+        waiting: list[Route] = []
+        page.route("**/v1/accounts", waiting.append)
+        page.goto(url + "/investments")
+        page.get_by_role("link", name="Skip to main content").press("Enter")
+        page.wait_for_url("**/investments#main-content")
+        expect(together).to_have_count(0)
+        for route in waiting:
+            route.continue_()
+        page.unroute("**/v1/accounts")
+        expect(scene).to_contain_text("$33,000.00")
+        picker.select_option(label="Retirement")
+        expect(retirement).to_contain_text("$21,000.00")
+        page.go_back()
+        expect(scene).to_contain_text("$33,000.00")
         page.goto(url + "/overview")
         page.goto(url + "/investments")
 
