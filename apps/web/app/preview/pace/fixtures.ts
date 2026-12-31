@@ -3,8 +3,8 @@ import type { Pace } from "../../components/spending/pace";
 export const CARD = "00000000-0000-4000-8000-000000000001";
 export const CHECKING = "00000000-0000-4000-8000-000000000002";
 export const accounts = [
-  { id: CARD, name: "Synthetic travel card" },
-  { id: CHECKING, name: "Synthetic checking" },
+  { id: CARD, name: "Synthetic travel card", kind: "credit_card" },
+  { id: CHECKING, name: "Synthetic checking", kind: "checking" },
 ];
 
 const cents = (value: number) => (value / 100).toFixed(2);

@@ -25,6 +25,7 @@ import {
   amountDirection,
   formatTransactionDate as date,
 } from "../transactions/transactions.format";
+import { spendingOf } from "./pays";
 import { sceneHead, sceneTile, tallTile } from "./scene";
 
 export type Pace = components["schemas"]["Pace"];
@@ -389,7 +390,7 @@ function missing(
       held.length > 0 &&
       late &&
       `Nothing newer is known from ${names(held, "some accounts")}.`,
-    period && gaps(period, [], [], accounts),
+    period && gaps(spendingOf(period, accounts), [], [], accounts),
     others.length > 0 &&
       `No activity yet from ${names(others, others.length + " accounts")}.`,
     pace.partial &&

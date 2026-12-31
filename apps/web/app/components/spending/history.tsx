@@ -13,6 +13,7 @@ import type { AccountNames } from "../overview/coverage";
 import { money } from "../overview/format";
 import { SceneAmount } from "../overview/tile";
 import { amountDirection } from "../transactions/transactions.format";
+import { spendingOf } from "./pays";
 import { sceneHead, sceneTile } from "./scene";
 
 /** What was spent in the chosen period, which is known for these dates. */
@@ -35,9 +36,10 @@ export function PeriodSummary({
   unchecked?: boolean;
   accounts: AccountNames;
 }) {
-  const late = p && gaps(p, missing, [], accounts);
+  const known = p && spendingOf(p, accounts);
+  const late = known && gaps(known, missing, [], accounts);
   const notes = [
-    p && gaps(p, missing, empty, accounts),
+    known && gaps(known, missing, empty, accounts),
     unchecked && p?.spending != null && "We couldn’t check it for gaps.",
   ]
     .filter(Boolean)

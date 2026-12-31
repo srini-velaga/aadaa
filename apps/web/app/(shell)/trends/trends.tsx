@@ -40,6 +40,7 @@ import { MonthlyPlanTile } from "../../components/monthly-plan/monthly-plan";
 import { CashAheadTile } from "../../components/cash-ahead/cash-ahead";
 import { ExpectedIncome } from "../../components/paydays/expected-income";
 import { FailedTile, LoadingTile } from "../../components/overview/tile";
+import { pays } from "../../components/spending/pays";
 import { Retry, Section, useAnswer, useRequest } from "../../components/report";
 import { PageTitle } from "../../components/shell";
 import { has } from "../../components/watching/model";
@@ -63,7 +64,6 @@ function onFragment(changed: () => void) {
   return () => removeEventListener("hashchange", changed);
 }
 
-const PAYS = new Set(["checking", "credit_card", "cash"]);
 const sections = ["Spending", "Cash flow", "Forecast"] as const;
 type Choice = (typeof sections)[number];
 
@@ -258,10 +258,7 @@ export function Trends({
     version,
   );
   // A house or a loan has a balance and nothing to spend.
-  const everyMonth = (id: string) => {
-    const kind = names?.find((account) => account.id === id)?.kind;
-    return !kind || PAYS.has(kind);
-  };
+  const spends = (id: string) => pays(id, names) === true;
   const watchList = watches.report?.watches ?? [];
   const [asked, ask] = useState<Asked>();
   const [said, say] = useState("");
@@ -329,7 +326,7 @@ export function Trends({
                           period={period}
                           silent={covered.answer?.warnings
                             .find(({ code }) => code === "missing_transactions")
-                            ?.account_ids.filter(everyMonth)}
+                            ?.account_ids.filter(spends)}
                           accounts={names}
                           onOpen={source.openTransactions}
                         />
