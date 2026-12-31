@@ -4,7 +4,9 @@ import type { OverviewSource } from "../overview/reports";
 export type Source = Pick<
   OverviewSource,
   "loadBreakdown" | "loadVendors" | "openTransactions" | "sessionId"
->;
+> &
+  // Only Spending lists merchants.
+  Partial<Pick<OverviewSource, "loadMerchants">>;
 
 /** An answer, the version that it is about, and the newest version that was read. */
 interface Answer<T> {
@@ -74,6 +76,8 @@ export function useAnswers<T>(
     last: found?.last,
     /** Whether a newer one was asked for and could not be read. */
     behind: !!found && found.of !== found.latest,
+    /** Whether a newer one is on its way. */
+    reading: !!found && found.latest !== version,
     /** Asks again, and keeps what is there until then. */
     again() {
       if (!key) return;

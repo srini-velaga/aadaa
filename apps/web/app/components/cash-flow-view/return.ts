@@ -8,6 +8,8 @@ type Selection = Target & {
   section?: "Spending" | "Cash flow";
   /** Where the full screen view was opened, which has no section. */
   from?: string;
+  /** Left from This month, which leaves the choice of period as it was. */
+  now?: { picked?: string };
   /** The period that it was opened for, which can be another one by now. */
   opened?: string;
 };

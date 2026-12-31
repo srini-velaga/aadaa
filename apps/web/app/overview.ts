@@ -7,6 +7,7 @@ import {
   type CashFlowRange,
   type OverviewRange,
 } from "./components/overview/period";
+import { orNoMerchants } from "./components/spending/merchants-answer";
 import { read } from "./read";
 
 export async function loadBreakdown(
@@ -34,6 +35,18 @@ export async function loadVendors(period: string, category: string) {
       ...options,
       params: { query: { period, category } },
     }),
+  );
+}
+
+export async function loadMerchants(period: string) {
+  return read((api, options) =>
+    orNoMerchants(
+      period,
+      api.GET("/v1/demo/cash-flow/merchants", {
+        ...options,
+        params: { query: { period } },
+      }),
+    ),
   );
 }
 

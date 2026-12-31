@@ -322,6 +322,22 @@ def test_figures_stay_together_while_offline(
     expect(button(page, "Try again: Monthly recap")).to_have_count(0)
 
 
+def test_spending_stays_together_while_offline(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    page.goto(preview_url, wait_until="networkidle")
+    merchants = page.get_by_role("region", name="Merchants")
+    expect(merchants).to_contain_text("Maple Market")
+    page.evaluate("window.offline = true")
+    leave_and_return(page)
+    page.wait_for_timeout(300)
+    expect(merchants).to_contain_text("Maple Market")
+    expect(page.get_by_role("region", name="Where it went")).to_contain_text("Housing")
+    expect(button(page, "Try again")).to_have_count(0)
+
+
 def test_trying_again_keeps_the_figures(
     page: Page,  # noqa: F811
     preview_url: str,  # noqa: F811
@@ -340,6 +356,93 @@ def test_trying_again_keeps_the_figures(
     page.evaluate("delete window.offline")
     again.click()
     expect(shown).to_contain_text("52% of income")
+
+
+@pytest.mark.parametrize(
+    ("name", "tile"), [("old-merchants", "Merchants"), ("old-flow", "Where it went")]
+)
+def test_old_and_new_spending_never_stand_together(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+    name: str,
+    tile: str,
+) -> None:
+    page.clock.install()
+    page.goto(preview_url + "?recap=" + name, wait_until="networkidle")
+    shown = page.get_by_role("region", name=tile)
+    expect(shown).to_contain_text("Maple Market" if tile == "Merchants" else "Housing")
+    before = shown.inner_text()
+    leave_and_return(page)
+    expect(page.get_by_role("alert").filter(has_text="could not")).to_be_visible()
+    expect(page.get_by_role("main").get_by_text(re.compile("^Housing"))).to_have_count(
+        0 if tile == "Where it went" else 1
+    )
+    button(page, "Try again").click()
+    expect(shown).to_have_text(before, use_inner_text=True)
+
+
+def test_a_link_waits_while_this_month_is_shown(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.add_init_script("window.slowly = 800")
+    page.goto(preview_url + "#review", wait_until="commit")
+    tabs = page.get_by_role("group", name="Trends")
+    expect(button(tabs, "Cash flow")).to_have_attribute("aria-pressed", "true")
+    button(tabs, "Spending").click()
+    went = page.get_by_role("region", name="Where it went")
+    expect(went).to_contain_text("December so far")
+    button(tabs, "Cash flow").click()
+    expect(period(page)).to_have_value("2026-11")
+
+
+def test_going_on_before_back_is_there_keeps_the_choice(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.goto(preview_url + "?recap=normal", wait_until="networkidle")
+    views = page.get_by_role("group", name="Spending view")
+    button(views, "History").click()
+    period(page).select_option("2026-10")
+    button(views, "This month").click()
+    button(page, "Groceries").click()
+    panel = page.get_by_role("region", name="Groceries")
+    panel.get_by_role("link", name=re.compile("^View ")).click()
+    page.wait_for_url("**/transactions?*")
+    page.evaluate("window.slowly = 1_500")
+    page.go_back()
+    button(views, "History").click()
+    expect(period(page)).to_have_value("2026-10")
+    expect(panel).to_have_count(0)
+
+
+def test_a_newer_scene_reads_the_rest_again(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    # The scene fails first, and an import ends before it is asked for again.
+    page.goto(
+        preview_url + "?fixture=failing&recap=importing", wait_until="networkidle"
+    )
+    button(page, "This month").click()
+    went = page.get_by_role("region", name="Where it went")
+    expect(went).to_contain_text("$53.60")
+    button(page, "Try again: Spending this month").click()
+    expect(went).to_contain_text("December so far")
+    expect(went).not_to_contain_text("$53.60")
+
+
+def test_history_says_when_gaps_are_unchecked(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.goto(preview_url + "?recap=failing", wait_until="networkidle")
+    button(page, "History").click()
+    period(page).select_option("2026-11")
+    spent = page.get_by_role("region", name="Amount spent")
+    expect(spent).to_contain_text("We couldn’t check it for gaps.")
+    button(page, "Try again: Monthly recap").click()
+    expect(spent).not_to_contain_text("gaps")
 
 
 def test_an_open_category_survives_an_undone_import(

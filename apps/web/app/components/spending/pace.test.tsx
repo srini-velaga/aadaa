@@ -1,7 +1,8 @@
 import { renderToStaticMarkup as render } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { accounts, pace } from "../../preview/pace/fixtures";
-import { beside, PaceScene } from "./pace";
+import { breakdown } from "../../preview/pace/cash";
+import { beside, isDrawn, PaceScene } from "./pace";
 
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
 const show = (name: string, props = {}) =>
@@ -10,7 +11,7 @@ const show = (name: string, props = {}) =>
 describe("spending beside the usual pace", () => {
   it("shows both amounts, the difference and the day", () => {
     const html = show("below");
-    expect(html).toMatch(/<h2[^>]*>Spent by Dec 18, 2026<\/h2>/);
+    expect(html).toMatch(/<h2[^>]*>Spent through Dec 18<\/h2>/);
     expect(text(html)).toContain("$2,140.00$320.00 below the usual $2,460.00");
     expect(html).toContain(
       'aria-valuetext="Dec 18, 2026, $2,140.00 spent, $320.00 below the usual $2,460.00"',
@@ -54,25 +55,76 @@ describe("spending beside the usual pace", () => {
     );
   });
 
-  it("keeps the amount without enough months to compare", () => {
-    const html = text(show("new"));
-    expect(html).toContain("$2,140.00No usual pace yet");
-    expect(html).toContain(
+  it("shows what was spent alone without enough months to compare", () => {
+    const html = show("new");
+    expect(text(html)).toContain("Spent through Dec 18$2,140.00Use the arrow");
+    expect(text(html)).toContain(
       "Your usual pace starts in February 2027. It takes 3 full months, and there is 1 so far.",
     );
-    expect(show("new")).not.toContain(">Usual</span>");
+    expect(html).not.toContain("Usual spending");
+    expect(html).toContain('role="slider"');
+  });
+
+  it("draws nothing for a few purchases, unless there is a usual pace", () => {
+    expect(isDrawn(pace("two-days")!)).toBe(false);
+    expect(isDrawn(pace("flat")!)).toBe(false);
+    expect(isDrawn(pace("new")!)).toBe(true);
+    expect(isDrawn(pace("first")!)).toBe(true);
+    expect(isDrawn(pace("unknown")!)).toBe(false);
+    // Money that came back changes the amount too.
+    const refund = pace("two-days")!;
+    refund.days[20] = { ...refund.days[20], spent: "-5.00" };
+    expect(isDrawn(refund)).toBe(true);
+    const html = show("two-days");
+    expect(text(html)).toContain("Spent through Dec 30$53.60");
+    expect(html).not.toContain('role="slider"');
+  });
+
+  it("says beside the amount what it does not cover", () => {
+    const [period] = breakdown("two-days", "month").periods;
+    const html = text(show("two-days", { period, silent: [accounts[0].id] }));
+    expect(html).toContain(
+      "$53.60Activity from Synthetic checking starts Dec 29.No activity yet from Synthetic travel card.",
+    );
+    expect(text(show("growing", { silent: ["a", "b", "c"] }))).toContain(
+      "No activity yet from 3 accounts.",
+    );
+  });
+
+  it("crosses the usual pace with a contrasting line on both sides", () => {
+    const html = show("repair");
+    expect(text(html)).toContain(
+      "$2,840.80$380.80 above the usual $2,460.00Usual spending",
+    );
+    expect(html).toMatch(/data-part="usual-sky"[^>]*class="stroke-ink"/);
+    expect(html).toMatch(/data-part="usual-hill"[^>]*class="stroke-peach"/);
   });
 
   it("says which account holds the comparison back", () => {
-    expect(text(show("behind"))).toContain(
-      "Nothing newer is known from Synthetic travel card, so the comparison ends there.",
+    const behind = text(show("behind", { silent: [accounts[0].id] }));
+    expect(behind).toContain(
+      "Nothing newer is known from Synthetic travel card.",
     );
+    expect(behind).not.toContain("No activity yet");
+    // Heard from two days ago, which is no news, and still without activity.
+    const recent = {
+      ...pace("behind")!,
+      as_of: pace("behind")!.through + "T23:00:00Z",
+    };
+    expect(
+      text(
+        render(
+          <PaceScene
+            pace={recent}
+            silent={[accounts[0].id]}
+            accounts={accounts}
+          />,
+        ),
+      ),
+    ).toContain("No activity yet from Synthetic travel card.");
     const html = show("unknown");
     expect(text(html)).toContain(
-      "Spent in December 2026UnavailableNo comparison yet",
-    );
-    expect(text(html)).toContain(
-      "Nothing is known yet about this month from Synthetic travel card. Archive an account that you no longer use.",
+      "Spent in December 2026UnavailableNothing is known yet about this month from Synthetic travel card. Archive an account that you no longer use.",
     );
     expect(text(html)).not.toContain("once an account has posted");
     expect(text(html)).not.toContain("Your usual pace starts");
@@ -96,7 +148,7 @@ describe("spending beside the usual pace", () => {
     const html = show("empty");
     expect(text(html)).toContain("once an account has posted transactions");
     expect(html).not.toContain("$0");
-    expect(html).not.toContain("View data");
+    expect(html).not.toContain("How we compare");
   });
 
   it("announces loading only where it waits", () => {

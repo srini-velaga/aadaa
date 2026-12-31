@@ -13,7 +13,8 @@ from financial_core.breakdown import (
     vendor_key,
     vendors,
 )
-from financial_core.ledger import SPENDING, Category
+from financial_core.ledger import SPENDING, Category, Transaction
+from financial_core.merchants import MOST, top_merchants
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import Connection
 
@@ -35,11 +36,20 @@ class BreakdownQuery(BaseModel):
     interval: Interval = Interval.MONTH
 
 
-class VendorsQuery(BaseModel):
+class PeriodQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     period: str = Field(
         pattern=PERIOD, description="As the breakdown names it: 2026-03, 2026-Q1, 2026."
     )
+
+    @property
+    def interval(self) -> Interval:
+        if "Q" in self.period:
+            return Interval.QUARTER
+        return Interval.MONTH if "-" in self.period else Interval.YEAR
+
+
+class VendorsQuery(PeriodQuery):
     category: Category | Literal["uncategorized"] | UUID = Field(
         description="One that counts as spending, or the ID of one of the owner's own."
     )
@@ -51,12 +61,6 @@ class VendorsQuery(BaseModel):
         if isinstance(category, Category) and category not in counts:
             raise ValueError("Use a category that counts as spending")
         return category
-
-    @property
-    def interval(self) -> Interval:
-        if "Q" in self.period:
-            return Interval.QUARTER
-        return Interval.MONTH if "-" in self.period else Interval.YEAR
 
 
 class Compared(BaseModel):
@@ -182,6 +186,29 @@ def _compared(share: Share) -> dict[str, str | None]:
     }
 
 
+class Merchant(BaseModel):
+    name: str
+    amount: str = Field(description="Refunds lower it.")
+    count: int = Field(description="Every transaction, with those not listed.")
+    categories: list[Category | UUID | None] = Field(
+        description="The one with the most spending first. Null is uncategorized."
+    )
+    transactions: list[LedgerRow] = Field(description="The newest first, at most 50.")
+
+
+class Merchants(BaseModel):
+    as_of: datetime
+    currency: Literal["USD"] = "USD"
+    period: str
+    merchants: list[Merchant] = Field(
+        description=(
+            f"The {MOST} with the most spending, the largest first. Checks, cash, "
+            "payments to a card that isn't linked and text that names nobody are left "
+            "out."
+        )
+    )
+
+
 def _own(access: tuple[Connection, UUID], interval: Interval) -> list[PeriodFlow]:
     ledger, decisions, unsaved = load_ledger_and_gaps(*access)
     accounts, day = accounts_on(*access, today()), datetime.now(UTC).date()
@@ -262,6 +289,40 @@ def _breakdown(interval: Interval, periods: list[PeriodFlow]) -> Breakdown:
     )
 
 
+def _rows(transactions: tuple[Transaction, ...]) -> list[LedgerRow]:
+    return [
+        LedgerRow.model_validate(
+            {
+                "id": row.id,
+                "account_id": row.account_id,
+                "posted_on": row.posted_on,
+                "merchant": row.merchant,
+                "amount": _text(row.amount),
+                "currency": row.amount.currency,
+            }
+        )
+        for row in transactions
+    ]
+
+
+def _merchants(query: PeriodQuery, periods: list[PeriodFlow]) -> Merchants:
+    period = next((p for p in periods if p.label == query.period), None)
+    return Merchants(
+        as_of=datetime.now(UTC),
+        period=query.period,
+        merchants=[
+            Merchant(
+                name=merchant.name,
+                amount=str(_text(merchant.amount)),
+                count=merchant.count,
+                categories=list(merchant.categories),
+                transactions=_rows(merchant.transactions),
+            )
+            for merchant in (top_merchants(period) if period else [])
+        ],
+    )
+
+
 def _vendors(query: VendorsQuery, periods: list[PeriodFlow]) -> Vendors:
     period = next((p for p in periods if p.label == query.period), None)
     category = None if query.category == "uncategorized" else query.category
@@ -278,17 +339,7 @@ def _vendors(query: VendorsQuery, periods: list[PeriodFlow]) -> Vendors:
                     else vendor_key(vendor.name),
                     "count": vendor.count,
                     **_compared(vendor.share),
-                    "transactions": [
-                        {
-                            "id": row.id,
-                            "account_id": row.account_id,
-                            "posted_on": row.posted_on,
-                            "merchant": row.merchant,
-                            "amount": _text(row.amount),
-                            "currency": row.amount.currency,
-                        }
-                        for row in vendor.transactions
-                    ],
+                    "transactions": _rows(vendor.transactions),
                 }
             )
             for vendor in (vendors(period, category) if period else [])
@@ -312,6 +363,14 @@ def cash_flow_vendors(
     return _vendors(query, _own(access, query.interval))
 
 
+@router.get("/cash-flow/merchants", responses=SIGN_IN)
+def cash_flow_merchants(
+    access: Access, query: Annotated[PeriodQuery, Query()]
+) -> Merchants:
+    """Read who most of the spending in one period went to."""
+    return _merchants(query, _own(access, query.interval))
+
+
 @router.get("/demo/cash-flow/breakdown")
 def demo_cash_flow_breakdown(
     access: DemoAccess, query: Annotated[BreakdownQuery, Query()]
@@ -326,3 +385,11 @@ def demo_cash_flow_vendors(
 ) -> Vendors:
     """The vendors of the synthetic owner. No sign-in is needed."""
     return _vendors(query, _sample(access, query.interval))
+
+
+@router.get("/demo/cash-flow/merchants")
+def demo_cash_flow_merchants(
+    access: DemoAccess, query: Annotated[PeriodQuery, Query()]
+) -> Merchants:
+    """The merchants of the synthetic owner. No sign-in is needed."""
+    return _merchants(query, _sample(access, query.interval))
