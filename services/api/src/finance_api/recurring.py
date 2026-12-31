@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from financial_core.accounts import Account, Money
 from financial_core.breakdown import ZERO, month_shift
 from financial_core.cash_flow import TransferDecision
+from financial_core.connections import closing_day
 from financial_core.ledger import Category, Transaction
 from financial_core.recurring import (
     RecurringPayment,
@@ -166,7 +167,10 @@ class RecurringPayments(BaseModel):
         )
     )
     upcoming_from: date = Field(
-        description="The day that they were worked out on. The demo ends on this day."
+        description=(
+            "What was due before this day is late. It is today in the zone of the "
+            "projected balances, and the last day of the demo."
+        )
     )
     upcoming_until: date = Field(description="First day after these.")
 
@@ -284,7 +288,9 @@ def _item(payment: RecurringPayment) -> RecurringItem:
     )
 
 
-def _answer(found: list[RecurringPayment], day: date) -> RecurringPayments:
+def _answer(
+    found: list[RecurringPayment], day: date, start: date | None = None
+) -> RecurringPayments:
     going = [p for p in found if not p.stopped and not p.dropped]
     # At the end of January, 30 days go beyond February.
     until = max(month_shift(day.replace(day=1), 2), day + timedelta(days=31))
@@ -300,7 +306,8 @@ def _answer(found: list[RecurringPayment], day: date) -> RecurringPayments:
             )
             for due_on, payment in due_payments(going, date.min, until)
         ],
-        upcoming_from=day,
+        # The day is that of the projected balances, which stand beside this list.
+        upcoming_from=start or closing_day(datetime.now(UTC)),
         upcoming_until=until,
     )
 
@@ -348,4 +355,5 @@ def demo_recurring(access: DemoAccess) -> RecurringPayments:
     accounts = accounts_on(conn, owner_id, today(), demo=True)
     # The sample ends on a fixed day, so that is its today.
     day = max((row.posted_on for row in ledger), default=today())
-    return _answer(recurring_payments(owner_id, accounts, ledger, decisions, day), day)
+    found = recurring_payments(owner_id, accounts, ledger, decisions, day)
+    return _answer(found, day, day)

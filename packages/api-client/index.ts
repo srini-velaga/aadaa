@@ -6345,7 +6345,7 @@ export interface components {
             /**
              * Upcoming From
              * Format: date
-             * @description The day that they were worked out on. The demo ends on this day.
+             * @description What was due before this day is late. It is today in the zone of the projected balances, and the last day of the demo.
              */
             upcoming_from: string;
             /**

@@ -327,7 +327,8 @@ it("leaves out a bill that its account does not list any more", () => {
     }) as unknown as CashAhead;
   const accounts = [
     { id: "a", kind: "checking" },
-    { id: "old", kind: "checking" },
+    { id: "old", kind: "checking", continued_by: "a" },
+    { id: "closed", kind: "checking" },
     { id: "card", kind: "credit_card" },
   ] as unknown as Accounts;
   expect(stillDue(due, bill("a"), list(["bill"]), accounts)).toBe(true);
@@ -349,6 +350,8 @@ it("leaves out a bill that its account does not list any more", () => {
   // A typed-in account that goes on as one of a bank.
   expect(stillDue(due, bill("old"), list([]), accounts)).toBe(false);
   expect(stillDue(due, bill("old"), list(["bill"]), accounts)).toBe(true);
+  // One that ended, with a bill that its owner still expects.
+  expect(stillDue(due, bill("closed"), list([]), accounts)).toBe(true);
   expect(stillDue(due, bill(), list([]), accounts)).toBe(true);
   expect(stillDue(due, bill("card"), list([]), null)).toBe(true);
 });

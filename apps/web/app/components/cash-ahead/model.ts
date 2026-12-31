@@ -27,7 +27,10 @@ export interface CashAheadSource {
 const CASH = new Set(["checking", "savings", "cash"]);
 const DEBTS = new Set(["credit_card", "loan", "mortgage", "other_debt"]);
 type Account = Pick<Schema["DemoAccount"], "kind" | "archived_at" | "currency">;
-export type Accounts = readonly Schema["DemoAccount"][] | null;
+export type Accounts =
+  | readonly (Schema["DemoAccount"] &
+      Partial<Pick<Schema["Account"], "continued_by">>)[]
+  | null;
 export const holdsCash = ({ kind, archived_at }: Account) =>
   CASH.has(kind) && !archived_at;
 const usable = ({ currency, archived_at }: Account) =>
@@ -65,11 +68,11 @@ export function stillDue(
   const same = (each: Movement) => sameDue(each) === sameDue(due);
   if (listed.some(({ movements }) => movements.some(same))) return true;
   const from = transactions[0]?.account_id;
-  const own = listed.find(({ account_id }) => account_id === from);
-  if (own) return !listsMoves(own, bills);
-  const kind = accounts?.find((account) => account.id === from)?.kind;
-  // A closed one can go on as another, which then lists the bill.
-  return !kind || !CASH.has(kind);
+  // A closed one can go on as another, which then lists the bill. Without that one, no
+  // account does, and the bill can still be due.
+  const next = accounts?.find(({ id }) => id === from)?.continued_by;
+  const own = listed.find(({ account_id }) => account_id === (next ?? from));
+  return !own || !listsMoves(own, bills);
 }
 
 export const nameOf = (accounts: Accounts, id: string | null) =>

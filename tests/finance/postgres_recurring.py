@@ -9,7 +9,7 @@ from alembic import command
 from fastapi.testclient import TestClient
 from finance_api import app
 from financial_core.breakdown import month_shift
-from financial_core.connections import ConnectionState
+from financial_core.connections import ConnectionState, closing_day
 from financial_core.ledger import Category
 from postgres import admin, runtime  # noqa: F401
 from postgres_ledger import CARD, CHECKING, CONFIG, add_accounts, everything, record
@@ -118,7 +118,7 @@ def test_the_list_is_exact_and_private(
             }
         ],
         "upcoming": upcoming,
-        "upcoming_from": f"{now()}",
+        "upcoming_from": f"{closing_day(datetime.now(UTC))}",
         "upcoming_until": f"{until}",
     }
     empty = call(2, "GET", LIST)
