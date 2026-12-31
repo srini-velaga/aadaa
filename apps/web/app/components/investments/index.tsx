@@ -85,8 +85,9 @@ function scopeOf(
   return [
     unpriced > 0 &&
       `${unpriced} ${unpriced === 1 ? "holding has" : "holdings have"} no price we can use.`,
-    // Debt can outweigh the rest, and then the shares have nothing to be of.
+    // With debt the sum is neither what is drawn nor what has a price.
     isPositive(valued) &&
+      !holdings.some(({ amount }) => amount?.startsWith("-")) &&
       (chart
         ? `The chart covers ${money(valued, data.currency)} of priced holdings.`
         : `${money(valued, data.currency)} has a price.`),
@@ -164,7 +165,7 @@ function Holdings({
           className={`group text-sm leading-6 ${inline ? "rounded-2xl bg-page" : "rounded-[1.25rem] bg-caution text-warning"}`}
         >
           <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-3 rounded-[1.25rem] px-5 py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
-            {notes.differs ? "Why do the amounts differ?" : "What is missing?"}
+            {notes.question}
             <ChevronDown
               size={18}
               aria-hidden

@@ -229,6 +229,8 @@ describe("Investments", () => {
     const owed = render({ ...data, cash: "-100" });
     expect(shown(owed, "Cash")).toContain("-40.0% -$100.00");
     expect(content(owed)).toContain("Cash is below zero. It has no field");
+    // The fields are of more than that sum.
+    expect(content(owed)).not.toContain("The chart covers");
     expect(owed.match(/data-part="field"/g)).toHaveLength(2);
     const none = render({ ...data, cash: "-350" });
     expect(shown(none, "Cash")).toMatch(/No share -\$350\.00/);
@@ -459,7 +461,8 @@ describe("Investments", () => {
           name="Portfolio"
           data={{
             ...portfolio,
-            accountValue: "20.02",
+            // Exactly the sum of 10.0101 twice, which rounds up only once.
+            accountValue: "20.0202",
             positions: [
               {
                 ...fund,
@@ -477,6 +480,10 @@ describe("Investments", () => {
             cash: "0.00",
             portfolio: {
               ...portfolio.portfolio,
+              accounts: portfolio.portfolio.accounts.map((account) => ({
+                ...account,
+                account_value: { ...account.account_value!, amount: "10.0101" },
+              })),
               cash: portfolio.portfolio.cash.map((part) => ({
                 ...part,
                 amount: "0.00",
@@ -513,6 +520,42 @@ describe("Investments", () => {
     expect(text).toContain("Allocation Including cash");
     expect(text).toContain("As of Dec 29, 2025 to Dec 30, 2025");
     expect(text).not.toContain("What is missing?");
+  });
+
+  it("does not call debt missing", () => {
+    const text = content(
+      render({
+        ...brokerage,
+        accountValue: "11300.00",
+        cash: "-100.00",
+      }),
+    );
+    expect(text).toContain("What is below zero?");
+    expect(text).not.toContain("What is missing?");
+  });
+
+  it("tells cash that the total leaves out", () => {
+    const [first, second] = portfolio.portfolio.accounts;
+    const html = renderToStaticMarkup(
+      <Investments
+        state="ready"
+        name="Portfolio"
+        data={{
+          ...portfolio,
+          accountValue: "21000.00",
+          portfolio: {
+            ...portfolio.portfolio,
+            accounts: [
+              { ...first, status: "no_value", account_value: null },
+              second,
+            ],
+          },
+        }}
+      />,
+    );
+    expect(details(html, "Cash")).toContain(
+      "Some of it is in an account without a reported value",
+    );
   });
 
   it("speaks of no chart where there is none", () => {

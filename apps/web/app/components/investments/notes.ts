@@ -60,11 +60,7 @@ export function unknownCash({ portfolio }: InvestmentsData) {
 }
 
 /** What the shares leave out, each with its reason. */
-function reasons(
-  data: InvestmentsData,
-  holdings: readonly Holding[],
-  below: readonly string[],
-) {
+function reasons(data: InvestmentsData, holdings: readonly Holding[]) {
   const names = (status: string) =>
     holdings
       .filter(({ position }) => position?.status === status)
@@ -91,14 +87,16 @@ function reasons(
     holdings.some(({ amount }) => amount !== null) &&
       holdings.every(({ share }) => share === null) &&
       "Shares are left out because the known values do not add up to more than zero.",
-    below.length > 0 &&
-      about(
-        below,
-        "is below zero. It has no field, and the other shares are larger for it.",
-        "are below zero. They have no field, and the other shares are larger for them.",
-      ),
   ];
 }
+
+const belowZero = (names: readonly string[]) =>
+  names.length > 0 &&
+  about(
+    names,
+    "is below zero. It has no field, and the other shares are larger for it.",
+    "are below zero. They have no field, and the other shares are larger for them.",
+  );
 
 /** It explains a difference, and is no gap by itself. */
 function apart({ portfolio }: InvestmentsData) {
@@ -135,6 +133,19 @@ function reported(
   );
 }
 
+/** Of several accounts it is the sum of what each reported, in cents. */
+function reportedValue({ accountValue, currency, portfolio }: InvestmentsData) {
+  if (accountValue === null || !portfolio)
+    return accountValue && roundAmount(accountValue, currency);
+  return addAmounts(
+    portfolio.accounts.flatMap(({ account_value, status }) =>
+      status === "counted" && account_value?.amount
+        ? (roundAmount(account_value.amount, currency) ?? [])
+        : [],
+    ),
+  );
+}
+
 /** How much of the reported value the shares explain, and what is missing. */
 export function readNotes(
   data: InvestmentsData,
@@ -145,7 +156,7 @@ export function readNotes(
   const known = holdings.flatMap((holding) => reported(holding, data));
   const valued = known.length > 0 ? addAmounts(known) : null;
   // The amounts are in cents, so this has to be too, or equal ones would differ.
-  const value = data.accountValue && roundAmount(data.accountValue, currency);
+  const value = reportedValue(data);
   const covered =
     data.portfolio?.accounts.some(({ status }) => status === "no_value") ===
     true
@@ -153,7 +164,8 @@ export function readNotes(
       : coverageOfAccount(known, value, "en-US");
   const over =
     covered !== null && toPlotNumber(valued ?? "0")! > toPlotNumber(value)!;
-  const missing = texts(reasons(data, holdings, below));
+  const debt = texts([belowZero(below)]);
+  const missing = [...texts(reasons(data, holdings)), ...debt];
   const out = texts(leftOut(data));
   const whole = covered === "100.0%" && missing.length + out.length === 0;
   const gap =
@@ -169,7 +181,13 @@ export function readNotes(
     /** Whether the shares are of everything that was reported. */
     whole,
     leftOut: out,
-    differs: over || gap !== null,
+    /** The question that the details answer. */
+    question:
+      over || gap !== null
+        ? "Why do the amounts differ?"
+        : covered === "100.0%" && missing.length + out.length === debt.length
+          ? "What is below zero?"
+          : "What is missing?",
     details: whole
       ? []
       : [

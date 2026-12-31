@@ -140,6 +140,12 @@ function Details({
   const { position, amount } = holding;
   const price = unitPrice(position?.price ?? null);
   const several = (position?.parts?.length ?? 0) > 1;
+  const outside = data.portfolio?.cash.some(({ account_id }) =>
+    data.portfolio?.accounts.some(
+      (account) =>
+        account.account_id === account_id && account.status !== "counted",
+    ),
+  );
   return (
     <div className="mb-3 rounded-2xl bg-page p-4 leading-6">
       <dl className="space-y-2">
@@ -169,7 +175,9 @@ function Details({
           {!position
             ? amount === null
               ? "Cash was not reported, so it is unknown and not zero."
-              : "Cash is part of the reported value."
+              : outside
+                ? "Some of it is in an account without a reported value, so the total leaves that out."
+                : "Cash is part of the reported value."
             : position.status === "unpriced"
               ? "There is no price we can use, so it is not in the shares."
               : `It is priced in ${position.value?.currency}, so it is not in the shares.`}

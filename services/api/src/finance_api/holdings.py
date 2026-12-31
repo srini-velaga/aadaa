@@ -3,6 +3,7 @@
 One account in ADR 0010, and all of them together in ADR 0061.
 """
 
+from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from fractions import Fraction
@@ -293,8 +294,16 @@ def _portfolio(conn: Connection, owner: UUID, *, demo: bool = False) -> Portfoli
             )
         )
     }
-    # One that was removed since the first statement is not part of it any more.
-    accounts = [account for account in accounts if account.id in labels]
+    # Every balance is from the one statement that also tells its time. An account that
+    # was removed since the first statement is not part of it any more.
+    accounts = [
+        replace(
+            account,
+            balance=entries[account.id].amount if account.id in entries else None,
+        )
+        for account in accounts
+        if account.id in labels
+    ]
     snapshots = load_all_holdings(conn, owner, [account.id for account in accounts])
     result = investments.combine_holdings(owner, accounts, snapshots.values())
 

@@ -302,6 +302,7 @@ function Views({
     else opened.holdings.then(forget);
   }, []);
   useEffect(() => forgetFailed(start), [forgetFailed, start]);
+  const shown = useRef(start.id);
   const show = useCallback(
     (id: string | null) => {
       let next = known.current.get(id);
@@ -313,16 +314,25 @@ function Views({
         known.current.set(id, next);
         forgetFailed(next);
       }
+      shown.current = id;
       setView(next);
     },
     [source, forgetFailed],
+  );
+  const entryOf = useCallback(
+    (id: string | null): Entry => ({
+      investment: accounts.findIndex((account) => account.id === id) + 1,
+      check: checkOf(id),
+    }),
+    [accounts],
   );
   useEffect(() => {
     function restore(state: Entry | null) {
       if (window.location.pathname !== PAGE) return;
       const place = state?.investment;
-      // "Skip to main content" makes an entry too, and is no other view.
-      if (place === undefined && window.location.hash) return;
+      // "Skip to main content" makes an entry too. It is of the view that was open.
+      if (place === undefined && window.location.hash)
+        return window.history.replaceState(entryOf(shown.current), "");
       // With one account left there is no view of all of them together.
       if (place === undefined || accounts.length === 1) return show(start.id);
       const id = accounts[place - 1]?.id ?? null;
@@ -333,14 +343,13 @@ function Views({
       queueMicrotask(() => restore(window.history.state));
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
-  }, [accounts, show, start]);
+  }, [accounts, entryOf, show, start]);
 
   const picker = useRef<HTMLSelectElement>(null);
   function open(id: string | null) {
     if (id === view.id) return;
-    const place = accounts.findIndex((account) => account.id === id) + 1;
     window.history.pushState(
-      { investment: place, check: checkOf(id) } satisfies Entry,
+      entryOf(id),
       "",
       signedIn || id === null ? PAGE : `${PAGE}?account_id=${id}`,
     );
