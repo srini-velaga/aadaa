@@ -91,6 +91,19 @@ class Before(BaseModel):
     )
     spending: str
     change: str = Field(description="Positive when more was spent than before.")
+    income: Amount = Field(
+        description=(
+            "In the same days. Null when an account with income begins too late to "
+            "compare the two."
+        )
+    )
+    income_change: Amount = Field(description="Positive when more came in.")
+    net_change: Amount = Field(description="Positive when more was left over.")
+
+
+class LateAccount(BaseModel):
+    account_id: UUID
+    first: date = Field(description="The day of its first posted transaction.")
 
 
 class BreakdownPeriod(Flow):
@@ -111,6 +124,12 @@ class BreakdownPeriod(Flow):
         description=(
             "Null for the first period, after one without transactions, and when an "
             "account's transactions begin too late to compare the two."
+        )
+    )
+    late: list[LateAccount] = Field(
+        description=(
+            "Accounts with income or spending in it that begin more than a week into "
+            "it. What they had before is unknown, so its net is not what was kept."
         )
     )
 
@@ -191,12 +210,17 @@ def _before(period: PeriodFlow, earlier: PeriodFlow | None) -> Before | None:
     spent, was = period.spending, period.spending_before
     if earlier is None or spent is None or was is None or not period.compared_until:
         return None
+    income, received = period.income, period.income_before
+    more = None if income is None or received is None else income - received
     return Before.model_validate(
         {
             "period": earlier.label,
             "end": period.compared_until,
             "spending": _text(was),
             "change": _text(spent - was),
+            "income": _text(received),
+            "income_change": _text(more),
+            "net_change": None if more is None else _text(more - (spent - was)),
         }
     )
 
@@ -222,6 +246,10 @@ def _breakdown(interval: Interval, periods: list[PeriodFlow]) -> Breakdown:
                 for category, share in period.categories
             ],
             before=_before(period, earlier),
+            late=[
+                LateAccount(account_id=account_id, first=first)
+                for account_id, first in period.late
+            ],
         )
 
     return Breakdown(

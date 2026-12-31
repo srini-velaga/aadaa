@@ -10,7 +10,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from financial_core.accounts import Account, Money, continued_accounts
-from financial_core.cash_flow import TransferDecision
+from financial_core.cash_flow import CashFlow, TransferDecision
 from financial_core.category_rules import party
 from financial_core.ledger import Category, Transaction, Unsaved
 from financial_core.overview import monthly_cash_flow
@@ -64,9 +64,14 @@ class PeriodFlow:
     # Largest first, with those that only the period before has.
     categories: tuple[tuple[Category | UUID | None, Share], ...]
     spending_before: Money | None
+    # In the same days as the spending. None where the two cannot be compared.
+    income_before: Money | None
     # The first day that the comparison leaves out. Earlier than the start while this
     # period has not ended.
     compared_until: date | None
+    # The accounts with income or spending in it that begin more than a week into it,
+    # each with its first day. What they had earlier in the period is not known.
+    late: tuple[tuple[UUID, date], ...]
     # The rows behind the income and the spending, oldest first.
     earned: tuple[Transaction, ...]
     spent: tuple[Transaction, ...]
@@ -186,7 +191,7 @@ def breakdown(
     has not ended, it is compared with the same days of the one before. There is no
     comparison when an account that was spent from has its first row later than a week
     into the earlier period: its earlier spending is not known, and would look like a
-    rise.
+    rise. Income has the same rule, by the accounts that it came to.
 
     Pass as last_day the latest date that a row can have by now. It can be after today,
     because a day begins earlier in other time zones.
@@ -223,11 +228,14 @@ def breakdown(
             replace(row, account_id=own[row.id]) for flow in known for row in flow.spent
         )
         earned = tuple(row for flow in known for row in flow.earned)
-        end, until, before = month_shift(start, size), start, None
+        end, until = month_shift(start, size), start
+        before = received = None
         if reached + timedelta(days=1) < end:
             until = min(start, month_shift(reached, -size) + timedelta(days=1))
         if known and periods:
-            before = _comparable(periods[-1], until, spent, first)
+            earlier = periods[-1]
+            before = _comparable(earlier, earlier.spent, until, spent, first)
+            received = _comparable(earlier, earlier.earned, until, earned, first)
         periods.append(
             PeriodFlow(
                 label=interval.label(start),
@@ -239,7 +247,13 @@ def breakdown(
                 sources=_sources(earned),
                 categories=_categories(spent, before),
                 spending_before=None if before is None else spent_in(before),
+                income_before=(
+                    None
+                    if before is None or received is None
+                    else _total(row.amount for row in received)
+                ),
                 compared_until=None if before is None else until,
+                late=_late(known, start, first),
                 earned=earned,
                 spent=spent,
                 spent_before=before or (),
@@ -250,18 +264,27 @@ def breakdown(
 
 def _comparable(
     earlier: PeriodFlow,
+    theirs: Iterable[Transaction],
     until: date,
-    spent: Iterable[Transaction],
+    ours: Iterable[Transaction],
     first: dict[UUID, date],
 ) -> tuple[Transaction, ...] | None:
-    """What was spent before that day, unless an account began too late for it."""
-    before = tuple(row for row in earlier.spent if row.posted_on < until)
+    """Those of the earlier period before that day, unless an account began too late."""
+    before = tuple(row for row in theirs if row.posted_on < until)
     late = earlier.start + FIRST_DAYS
     if earlier.spending is None or any(
-        first[row.account_id] >= late for row in (*spent, *before)
+        first[row.account_id] >= late for row in (*ours, *before)
     ):
         return None
     return before
+
+
+def _late(
+    flows: Iterable[CashFlow], start: date, first: dict[UUID, date]
+) -> tuple[tuple[UUID, date], ...]:
+    used = {row.account_id for flow in flows for row in (*flow.earned, *flow.spent)}
+    found = [(i, first[i]) for i in used if first[i] >= start + FIRST_DAYS]
+    return tuple(sorted(found, key=lambda account: (account[1], account[0])))
 
 
 def vendors(period: PeriodFlow, category: Category | UUID | None) -> list[Vendor]:

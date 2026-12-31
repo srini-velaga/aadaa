@@ -162,20 +162,24 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
                 main.get_by_role("button", name="Year", exact=True)
             ).to_have_attribute("aria-pressed", "true")
             main.get_by_role("button", name="Month", exact=True).click()
-            expect(result).to_contain_text("$1,516.87")
-            expect(result).to_contain_text("$3,283.13")
+            flow = main.get_by_role("region", name="Cash flow", exact=True)
+            shown = main.get_by_role("combobox", name="Period shown")
+            expect(shown).to_have_value("2025-12")
+            expect(flow).to_contain_text("Kept$1,516.87")
+            expect(flow).to_contain_text("$3,283.13")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             main.get_by_role("button", name="Compare").click()
-            expect(result).to_contain_text("more spent than November")
-            main.get_by_role("button", name="Review", exact=True).click()
-            review = main.get_by_role("region", name="Monthly review")
-            heading = review.get_by_role("heading", level=2)
-            expect(heading).to_have_text("December 2025 in review")
-            expect(review).to_contain_text("You kept$1,516.87")
-            expect(review).to_contain_text("vs November")
+            expect(flow).to_contain_text("Compared with November")
+            expect(flow).to_contain_text("more than November")
+            expect(main.get_by_role("region", name="December recap")).to_have_count(0)
+            main.get_by_role("button", name="Flow", exact=True).click()
+            recap = main.get_by_role("region", name="December recap")
+            expect(recap).to_contain_text("What changed since November")
             # The same comparison, with the merchants and purchases of both months.
-            car = review.get_by_role("button", name=re.compile("^Transport rose"))
-            expect(car).to_contain_text("See both months")
+            recap.get_by_text(re.compile("^Transport rose")).click()
+            car = recap.get_by_role("button", name="See both months").filter(
+                visible=True
+            )
             car.click()
             view = page.get_by_role("dialog", name="Cash flow")
             expect(view.get_by_role("button", name="Compare")).to_have_attribute(
@@ -183,30 +187,41 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             )
             both = view.get_by_role("region", name="Transport")
             expect(both).to_contain_text("above November")
-            view.get_by_role("button", name="Back to Review").click()
+            view.get_by_role("button", name="Back to Cash flow").click()
             expect(car).to_be_focused()
-            review.get_by_role("button", name="Earlier month").click()
-            expect(heading).to_have_text("November 2025 in review")
+            main.get_by_role("button", name="Earlier").click()
+            expect(shown).to_have_value("2025-11")
+            recap = main.get_by_role("region", name="November recap")
             # Leaving for each of the figures and going back keeps the month.
             for link, address in (
                 ("View November transactions", "/transactions?start=2025-11-01"),
                 ("Net worth change", "/overview"),
                 ("Card rewards", "/accounts"),
             ):
-                review.get_by_role("link", name=link).focus()
+                recap.get_by_role("link", name=link).focus()
                 page.keyboard.press("Enter")
                 page.wait_for_url(url + address + "*")
                 page.go_back()
-                expect(heading).to_have_text("November 2025 in review")
-            # The full screen view can move to a year, but it was opened for November.
-            review.get_by_role("button", name=re.compile("^Spending")).click()
-            view.get_by_role("button", name="Year", exact=True).click()
-            view.get_by_role("button", name=re.compile("^Transport")).click()
-            view.get_by_role("link", name=re.compile("^View .*purchases?")).click()
+                expect(shown).to_have_value("2025-11")
+                expect(recap).to_be_visible()
+            if width == 1280:
+                # The full screen view can move to a year, but it was opened for
+                # November.
+                main.get_by_role("button", name="Expand cash flow").click()
+                view.get_by_role("button", name="Year", exact=True).click()
+                view.get_by_role("button", name=re.compile("^Transport")).click()
+                view.get_by_role("link", name=re.compile("^View .*purchases?")).click()
+                page.wait_for_url(url + "/transactions*")
+                page.go_back()
+                view.get_by_role("button", name="Back to Cash flow").click()
+                expect(shown).to_have_value("2025-11")
+            # A category goes to its transactions, and Back opens it again.
+            flow.get_by_role("button", name=re.compile("^Transport")).click()
+            flow.get_by_role("link", name=re.compile("^View .*purchases?")).click()
             page.wait_for_url(url + "/transactions*")
             page.go_back()
-            view.get_by_role("button", name="Back to Review").click()
-            expect(heading).to_have_text("November 2025 in review")
+            expect(flow.get_by_role("region", name="Transport")).to_be_visible()
+            expect(shown).to_have_value("2025-11")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             main.get_by_role("button", name="Forecast").click()
             expect(
@@ -216,19 +231,12 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             # Net worth is on Overview alone.
             expect(
                 main.get_by_role("group", name="Trends").get_by_role("button")
-            ).to_have_text(["Spending", "Cash flow", "Review", "Forecast"])
+            ).to_have_text(["Spending", "Cash flow", "Forecast"])
             expect(page).to_have_url(url + "/trends")
-            # Going back to November in Spending doesn't choose the month of a review.
-            main.get_by_role("button", name="Spending", exact=True).click()
-            main.get_by_role("button", name="Month", exact=True).click()
-            main.get_by_role("button", name="Earlier").click()
-            expect(result).to_contain_text("November 2025")
-            main.get_by_role("button", name=re.compile("^Transport")).click()
-            main.get_by_role("link", name=re.compile("^View .*purchases?")).click()
-            page.wait_for_url(url + "/transactions*")
-            page.go_back()
-            main.get_by_role("button", name="Review", exact=True).click()
-            expect(heading).to_have_text("December 2025 in review")
+            # Links from before the review moved here open the finished month.
+            page.goto(url + "/trends#review")
+            expect(shown).to_have_value("2025-12")
+            expect(main.get_by_role("region", name="December recap")).to_be_visible()
             page.close()
         browser.close()
 

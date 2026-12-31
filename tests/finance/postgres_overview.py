@@ -459,6 +459,9 @@ def test_the_breakdown_is_exact_and_private(
         "end": "2026-02-01",
         "spending": "75.10",
         "change": "-45.20",
+        "income": "1000.10",
+        "income_change": "-1000.10",
+        "net_change": "-954.90",
     }
     assert february["categories"] == [
         {
