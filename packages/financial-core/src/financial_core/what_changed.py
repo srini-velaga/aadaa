@@ -214,8 +214,14 @@ def name_from_all(rows: Sequence[Transaction]) -> str | None:
 
 def _common(texts: list[list[str]]) -> str | None:
     start = _start(texts)
+    # A number that is in all of them is part of the name, as in "MOTEL 6".
+    shared = set.intersection(*(set(text[len(start) :]) for text in texts))
     rest = [
-        [word for word in text[len(start) :] if not _is_reference(word)]
+        [
+            word
+            for word in text[len(start) :]
+            if word in shared or not _is_reference(word)
+        ]
         for text in texts
     ]
     return _named(" ".join(_without_to([*start, *_start(rest)])))

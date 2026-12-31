@@ -39,7 +39,10 @@ it("lists nobody with an older API, and fails with any other answer", async () =
   const answer = (status: number) =>
     orNoMerchants(
       "2026-12",
-      Promise.resolve({ response: new Response(null, { status }) }),
+      Promise.resolve({
+        error: { detail: "No access yet" },
+        response: new Response(null, { status }),
+      }),
     );
   const missing = await answer(404);
   expect(missing.response.ok).toBe(true);
@@ -47,4 +50,6 @@ it("lists nobody with an older API, and fails with any other answer", async () =
   const failed = await answer(503);
   expect(failed.response.ok).toBe(false);
   expect(failed.data).toBeUndefined();
+  // The session reads why it was refused.
+  expect((await answer(401)).error).toEqual({ detail: "No access yet" });
 });

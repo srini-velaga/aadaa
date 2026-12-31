@@ -104,6 +104,8 @@ def test_a_name_with_a_number_is_kept_beyond_those_listed() -> None:
         (("ZELLE FROM ANNA22", "ZELLE FROM BEN77"), None),
         (("SQ *CAFE12 SEATTLE WA", "SQ *CAB345 SEATTLE WA"), None),
         (("CHECK 1204", "CHECK 1205"), None),
+        (("POS 1204 85C BAKERY", "POS 1211 85C BAKERY"), "POS 85C BAKERY"),
+        (("1234 MOTEL 6", "5678 MOTEL 6"), "MOTEL 6"),
         (
             ("Payment to Cedar Apartments", "Payment Cedar Apartments"),
             "Payment Cedar Apartments",

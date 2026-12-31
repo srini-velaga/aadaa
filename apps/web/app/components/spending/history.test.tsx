@@ -23,7 +23,10 @@ const summary = (period: (typeof year)[number], missing: string[] = []) =>
         period={period}
         asOf={AS_OF}
         missing={missing}
-        accounts={accounts}
+        accounts={[
+          ...accounts,
+          { id: "savings", name: "Savings", kind: "savings" },
+        ]}
       />,
     ),
   );
@@ -71,5 +74,7 @@ describe("the amount of a period", () => {
     expect(summary(year[10], [CARD])).toMatch(
       /Nov 1–30, 2026 · PartialPart of November is missing from /,
     );
+    // Nothing is spent from this one.
+    expect(summary(year[10], ["savings"])).toBe(summary(year[10]));
   });
 });
