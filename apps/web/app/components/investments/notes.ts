@@ -149,6 +149,44 @@ function reportedValue({ accountValue, currency, portfolio }: InvestmentsData) {
   );
 }
 
+const negated = (amount: string) =>
+  amount.startsWith("-") ? amount.slice(1) : `-${amount}`;
+
+/** The accounts whose own amounts differ, although the sums of all of them agree. */
+function hiddenByOthers({ portfolio, positions, currency }: InvestmentsData) {
+  if (!portfolio) return false;
+  const parts = [
+    ...positions.flatMap(({ parts = [] }) =>
+      parts.map(({ account_id, value }) => ({ account_id, value })),
+    ),
+    ...portfolio.cash.map(({ account_id, amount }) => ({
+      account_id,
+      value: { amount, currency },
+    })),
+  ].filter(({ value }) => value?.currency === currency);
+  const names = portfolio.accounts
+    .filter(({ account_id, account_value, status, holdings_as_of }) => {
+      const value = account_value?.amount;
+      if (status !== "counted" || !value || !holdings_as_of) return false;
+      const own = parts.flatMap((part) =>
+        part.account_id === account_id && part.value ? part.value.amount : [],
+      );
+      const [minus, ...plus] = [value, ...own].map(
+        (amount) => roundAmount(amount, currency) ?? "0",
+      );
+      return /[1-9]/.test(addAmounts([negated(minus), ...plus]));
+    })
+    .map(({ name }) => name);
+  return (
+    names.length > 0 &&
+    about(
+      names,
+      "holds more or less than its reported balance. Only the sums agree.",
+      "hold more or less than their reported balances. Only the sums agree.",
+    )
+  );
+}
+
 /** How much of the reported value the shares explain, and what is missing. */
 export function readNotes(
   data: InvestmentsData,
@@ -170,13 +208,12 @@ export function readNotes(
   const debt = texts([belowZero(below)]);
   const missing = [...texts(reasons(data, holdings)), ...debt];
   const out = texts(leftOut(data));
-  const whole = covered === "100.0%" && missing.length + out.length === 0;
+  const hidden = texts([covered === "100.0%" && hiddenByOthers(data)]);
+  const whole =
+    covered === "100.0%" && missing.length + out.length + hidden.length === 0;
   const gap =
     covered && valued && !over && covered !== "100.0%"
-      ? addAmounts([
-          value!,
-          valued.startsWith("-") ? valued.slice(1) : `-${valued}`,
-        ])
+      ? addAmounts([value!, negated(valued)])
       : null;
   return {
     /** Cash and priced holdings together. */
@@ -186,7 +223,7 @@ export function readNotes(
     leftOut: out,
     /** The question that the details answer. */
     question:
-      over || gap !== null
+      over || gap !== null || hidden.length > 0
         ? "Why do the amounts differ?"
         : covered === "100.0%" && missing.length + out.length === debt.length
           ? "What is below zero?"
@@ -199,6 +236,7 @@ export function readNotes(
             : over
               ? `${money(valued, currency)} has a price, more than the ${money(value, currency)} that was reported.`
               : `${money(valued ?? "0", currency)} of the ${money(value, currency)} that was reported has a price, which is ${covered}.`,
+          ...hidden,
           ...missing,
           ...texts(apart(data)),
           ...(gap

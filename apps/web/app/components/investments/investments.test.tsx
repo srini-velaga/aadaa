@@ -587,6 +587,47 @@ describe("Investments", () => {
     ).toContain("Bonds in Retirement is below zero.");
   });
 
+  it("names accounts whose differences cancel out", () => {
+    const [first, second] = portfolio.portfolio.accounts;
+    const worth = (account: typeof first, amount: string) => ({
+      ...account,
+      account_value: { ...account.account_value!, amount },
+    });
+    const text = content(
+      render({
+        ...portfolio,
+        portfolio: {
+          ...portfolio.portfolio,
+          accounts: [worth(first, "13000"), worth(second, "20000")],
+        },
+      }),
+    );
+    expect(text).toContain("Why do the amounts differ?");
+    expect(text).toContain(
+      "Brokerage and Retirement hold more or less than their reported balances.",
+    );
+  });
+
+  it("lists cash that cancels out", () => {
+    const [first, second] = portfolio.portfolio.cash;
+    const text = content(
+      render({
+        ...portfolio,
+        cash: "0.00",
+        positions: [],
+        portfolio: {
+          ...portfolio.portfolio,
+          cash: [
+            { ...first, amount: "500.00" },
+            { ...second, amount: "-500.00" },
+          ],
+        },
+      }),
+    );
+    expect(text).not.toContain("No positions were reported");
+    expect(text).toContain("Retirement Dec 30, 2025 -$500.00");
+  });
+
   it("does not call debt missing", () => {
     const text = content(
       render({

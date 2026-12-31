@@ -35,7 +35,10 @@ function emptyText(data: InvestmentsData, holdings: readonly Holding[]) {
   if (holdings.length > 1) return null;
   if (data.cash === null)
     return "No positions were reported. Cash was not reported.";
-  if (/[1-9]/.test(data.cash)) return null;
+  // What one account owes can cancel out what another has.
+  const amounts = data.portfolio?.cash.map(({ amount }) => amount) ?? [];
+  if ([data.cash, ...amounts].some((amount) => /[1-9]/.test(amount)))
+    return null;
   const cash = `cash is ${formatExactAmount(data.cash, data.currency, "en-US") ?? UNAVAILABLE}.`;
   const unknown = unknownCash(data);
   if (unknown) return `No positions were reported. ${unknown}`;
