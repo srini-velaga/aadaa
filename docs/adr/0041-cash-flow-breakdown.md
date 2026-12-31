@@ -39,6 +39,20 @@ The last rule also hides up to two comparisons after someone opens a new card. W
 that, as [0011](0011-overview-and-coverage.md#change) does for net worth, because a missing
 number is better than a false alarm.
 
+Since [RKI-252](https://linear.app/rkive15/issue/RKI-252) the comparison also has the income of
+the period before and the change of what was kept. Income follows the same rule for accounts that
+begin late, apart from spending: an account that only pays out says nothing about pay. The two are
+null when the income can't be compared.
+
+## Accounts that begin within a period
+
+Each period names the accounts (`late`) whose first row is more than a week into it, when they have
+income or spending there. What they did before that day is not known, so neither is what was kept.
+The website then shows what is recorded, without a difference, a percentage or a comparison. For a
+finished month the [recap](0052-monthly-review.md) knows more and decides, also for the quarter and the
+year that it is in, and nothing is compared with a month that it calls incomplete. It is the same week as
+above, and the same price: a new card leaves its first month, quarter and year without them.
+
 ## Vendors
 
 A vendor is a merchant name without letter case, punctuation, and words that look like a
@@ -48,4 +62,6 @@ one vendor. Its transactions are listed below it, so nothing is hidden.
 
 ## Rollback
 
-There is no migration. Deploy the older website first, then the older API.
+There is no migration. Deploy the older website first, then the older API. The website works with an
+API that has no `late` and no earlier income: it then compares spending, and income only for the
+months that have a recap.

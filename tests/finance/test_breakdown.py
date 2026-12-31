@@ -237,6 +237,46 @@ def test_an_account_that_starts_later_is_no_rise_in_spending() -> None:
     assert report([*rows, opened])["2026-05"].spending_before is not None
 
 
+def test_an_account_that_begins_within_a_period_is_named() -> None:
+    paid = row("2026-01-01", "2400", Category.INCOME, "Payroll", CHECKING)
+    rows = [paid, row("2026-02-18", "-592.40"), row("2026-03-02", "-10")]
+    months = report(rows)
+    assert [period.late for period in months.values()] == [
+        (),
+        ((CARD, date(2026, 2, 18)),),
+        (),
+    ]
+    # What a period needs is a week for its first transaction, however long it is.
+    assert report(rows, By.YEAR)["2026"].late == ((CARD, date(2026, 2, 18)),)
+    assert report([row("2026-01-08", "-1")])["2026-01"].late != ()
+    assert report([row("2026-01-07", "-1")])["2026-01"].late == ()
+    # Money moved between accounts is neither income nor spending.
+    saved = row("2026-01-20", "5", Category.TRANSFER, None, SAVINGS)
+    assert report([paid, saved])["2026-01"].late == ()
+
+
+def test_income_is_compared_like_spending() -> None:
+    def paid(day: str, amount: str, account: UUID = CHECKING) -> Transaction:
+        return row(day, amount, Category.INCOME, "Payroll", account)
+
+    rows = [
+        row("2026-01-02", "-10"),
+        paid("2026-01-02", "4500"),
+        row("2026-02-02", "-20"),
+        paid("2026-02-02", "4800"),
+        paid("2026-02-20", "100"),
+    ]
+    january, february = report(rows).values()
+    assert january.income_before is None
+    assert (february.income, february.income_before) == (usd("4900"), usd("4500"))
+    # The same days, while the month has not ended.
+    so_far = report([*rows, paid("2026-01-20", "9")], today=date(2026, 2, 5))
+    assert so_far["2026-02"].income_before == usd("4500")
+    # One that began later would look like a rise in income.
+    late = report([*rows, paid("2026-02-03", "7", SAVINGS)])["2026-02"]
+    assert late.spending_before == usd("10") and late.income_before is None
+
+
 def test_a_continued_account_keeps_its_own_rows() -> None:
     typed_in = Account(
         OWNER, SAVINGS, AccountType.CHECKING, "USD", None, continued_by=CHECKING

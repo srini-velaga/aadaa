@@ -63,7 +63,6 @@ const heights: Record<string, string> = {
   Spending: "min-h-152 sm:min-h-104",
   "Looking ahead": "min-h-128 sm:min-h-129",
   "Cash flow": "min-h-152",
-  Review: "min-h-140",
   Categories: "min-h-140 sm:min-h-83 lg:min-h-65",
 };
 

@@ -3,13 +3,16 @@
 import os
 import re
 import sys
+from datetime import date
 from uuid import UUID
 
+from incomplete_sample import lose_balance
 from playwright.sync_api import expect, sync_playwright
 from postgres import admin, demo, server, web_server  # noqa: F401
 from postgres_sign_in_browser import assert_fits
 from sqlalchemy import Engine
 
+from database.history import VACATION
 from database.portfolio import seed_portfolio
 from database.seed import NAMES, seed
 
@@ -34,6 +37,7 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
 
         seed(demo)
         seed_portfolio(demo)
+        lose_balance(demo, VACATION, date(2026, 1, 1))
         page.reload()
         expect(rows).to_have_count(5)
         expect(empty).to_have_count(0)
@@ -41,7 +45,7 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
         expect(cash.get_by_role("listitem")).to_have_count(3)
         for number, kind, amount in (
             (101, "Checking", "$4,285.50"),
-            (102, "Savings", "$0.00"),
+            (102, "Savings", "$3,000.00"),
             (103, "Credit card", "$642.18 owed"),
             (104, "Savings · Not in the totals", "Unavailable"),
         ):

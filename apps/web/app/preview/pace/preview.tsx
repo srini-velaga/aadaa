@@ -3,9 +3,10 @@
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Trends } from "../../(shell)/trends/trends";
+import { CategoryList, useCategories } from "../../components/category-list";
 import type { OverviewSource } from "../../components/overview/reports";
-import { breakdown, vendors } from "../cash-flow/fixtures";
 import { forecast, purchases } from "../looking-ahead/fixtures";
+import { breakdown, vendors } from "./cash";
 import { accounts, FIXTURES, pace } from "./fixtures";
 import { recaps } from "./recaps";
 
@@ -43,20 +44,59 @@ const flow = {
   cards_to_review: 0,
 };
 
+/** What fails works the second time, and an import can finish while the page is open. */
+function later(recap: string) {
+  return recap === "slow-recap"
+    ? "missing"
+    : recap === "importing"
+      ? "signup"
+      : recap === "undoing"
+        ? "undone"
+        : recap === "failing"
+          ? "normal"
+          : recap;
+}
+
 function start(name: string, recap: string) {
   let asked = 0;
+  let read = 0;
   const slowly = () =>
     new Promise<ReturnType<typeof pace>>((resolve) =>
       setTimeout(() => resolve(pace("below")), 2000),
     );
   const source: OverviewSource = {
-    loadPace: async () => (name === "old-api" ? null : pace("below")),
-    // One that fails works the second time.
-    loadRecaps: async () => recaps(asked++ ? "normal" : recap),
+    // Another month can have begun by then.
+    loadPace: async () =>
+      name === "old-api" ? null : pace(name === "february" ? "first" : "below"),
+    loadRecaps: async () => {
+      if (recap === "slow")
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      if ("offline" in window) return null;
+      if (recap === "slow-recap" && asked)
+        await new Promise((resolve) => setTimeout(resolve, 5000));
+      const known = recaps(asked++ ? later(recap) : recap);
+      // Read before the month that has just finished.
+      return known && recap === "outdated"
+        ? { ...known, as_of: "2026-11-30T23:00:00Z" }
+        : // Only the first and the third answer arrive.
+          recap === "halfway" && asked === 2
+          ? null
+          : known;
+    },
     loadCashFlow: async () => flow,
-    loadBreakdown: async (interval) => breakdown("normal", interval),
+    loadBreakdown: async (interval) => {
+      if ("offline" in window) return null;
+      if ("slowly" in window)
+        await new Promise((resolve) =>
+          setTimeout(resolve, Number((window as { slowly?: number }).slowly)),
+        );
+      const before = read++;
+      if (recap === "no-flow" && !before) return null;
+      if (recap === "no-refresh" && before === 1) return null;
+      return breakdown(before ? later(recap) : recap, interval);
+    },
     loadVendors: async (period, category) =>
-      vendors("normal", period, category),
+      vendors(later(recap), period, category),
     loadAlerts: async () => null,
     loadAhead: async () => forecast(),
     loadAheadMonth: async (month) => purchases(month),
@@ -77,7 +117,16 @@ function start(name: string, recap: string) {
 
 function Scene({ name, recap }: { name: string; recap: string }) {
   const [props] = useState(() => start(name, recap));
-  return <Trends {...props} />;
+  const categories = useCategories();
+  // An own category that counts as income, beside the one that is built in.
+  const own = { id: "own", label: "Freelance", spending: false, own: "income" };
+  return recap === "own-income" ? (
+    <CategoryList value={[...categories, own as never]}>
+      <Trends {...props} />
+    </CategoryList>
+  ) : (
+    <Trends {...props} />
+  );
 }
 
 export function Preview() {

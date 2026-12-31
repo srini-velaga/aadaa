@@ -131,6 +131,7 @@ export function Panel({
   asOf,
   onOpen,
   remember,
+  comparable,
   compare,
   back,
   pick,
@@ -148,6 +149,8 @@ export function Panel({
   asOf: string;
   onOpen?: OpenTransactions;
   remember?: () => void;
+  /** Whether the period before is known as well. Undefined while that is asked for. */
+  comparable?: boolean;
   compare: boolean;
   back: () => void;
   pick: (line: Line) => void;
@@ -158,7 +161,9 @@ export function Panel({
   const p = periods[at];
   const categories = useCategories();
   const category = categories.find(({ id }) => id === line.category);
-  const change = categoryChange(p, line.key, periods[at - 1]);
+  const change = comparable
+    ? categoryChange(p, line.key, periods[at - 1])
+    : null;
   const first = trendStart(end);
   const last = new Date(p.end);
   last.setUTCDate(last.getUTCDate() - 1);
@@ -228,7 +233,11 @@ export function Panel({
         <>
           <p className="min-h-6 text-right text-sm text-muted">
             {status && <span aria-hidden="true">{status} · </span>}
-            {amount === null ? "No transactions" : (change ?? "No comparison")}
+            {amount === null
+              ? "No transactions"
+              : comparable === undefined
+                ? null
+                : (change ?? "No comparison")}
           </p>
           <Trend
             periods={periods.slice(first, end + 1)}

@@ -18,7 +18,7 @@ const pickClass =
   "rounded-xl text-left hover:bg-on-ink-control aria-expanded:bg-on-ink-raised aria-expanded:font-bold";
 
 // Vertical coordinates are sixteenths of a rem. Each end reserves room for its label.
-function stack(lines: Line[], scale: number, room: number) {
+export function stack(lines: Line[], scale: number, room: number) {
   let height = 0,
     through = 0;
   const rows = lines.map((line) => {
@@ -31,7 +31,13 @@ function stack(lines: Line[], scale: number, room: number) {
   });
   return { rows, height: height - 4 };
 }
-function ribbon(x: number, y: number, end: number, to: number, h: number) {
+export function ribbon(
+  x: number,
+  y: number,
+  end: number,
+  to: number,
+  h: number,
+) {
   const mid = (x + end) / 2;
   return `M${x} ${y} C${mid} ${y} ${mid} ${to} ${end} ${to} v${h} C${mid} ${to + h} ${mid} ${y + h} ${x} ${y + h}Z`;
 }

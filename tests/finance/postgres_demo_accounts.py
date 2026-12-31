@@ -81,9 +81,8 @@ def test_demo_accounts_belong_to_the_synthetic_owner(
         },
     }
     assert found["067"]["balance"]["amount"] == "700.10"
-    for unknown, day in (("066", "2026-01-02"), ("068", "2026-01-01")):
-        assert found[unknown]["balance"]["amount"] is None
-        assert found[unknown]["balance"]["as_of"] == day
+    assert found["066"]["balance"]["amount"] is None
+    assert found["066"]["balance"]["as_of"] == "2026-01-02"
     assert found["06a"]["balance"] is None
     # The known balances add up to the overview's net worth for today.
     overview = client.get("/v1/demo/overview").json()
@@ -92,7 +91,7 @@ def test_demo_accounts_belong_to_the_synthetic_owner(
         for k, a in found.items()
         if a["balance"] and a["balance"]["amount"] is not None
     }
-    assert sorted(known) == ["065", "067", "069"]
+    assert sorted(known) == ["065", "067", "068", "069"]
     assert sum(known.values()) == Decimal(overview["net_worth"])
     assert found["069"]["kind"] == "investment" and found["069"]["name"]
     assert client.post(PATH, json={"name": "New"}).status_code == 405

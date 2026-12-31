@@ -27,7 +27,7 @@ from sqlalchemy import Connection, Engine, select, text
 from database.balances import accounts_on
 from database.connection import maintenance_url, owner_transaction
 from database.demo import DEMO, reader_engine
-from database.history import seed_history
+from database.history import BROKERAGE, seed_history
 from database.ledger import (
     Change,
     Move,
@@ -813,9 +813,7 @@ def test_history_seeds_once(admin: Engine) -> None:  # noqa: F811
             .where(TransactionRow.owner_id != DEMO)
         )
         flow = cash_flow(DEMO, accounts_on(conn, DEMO, date(2026, 1, 1)), rows)
-        assert len(flow.transfers.matched) == 26 and len(flow.pending) == 3
-        gap = {a.id: a.balance for a in accounts_on(conn, DEMO, date(2025, 9, 1))}
-        assert gap[UUID(int=102)] is None and gap[UUID(int=101)] is not None
+        assert len(flow.transfers.matched) == 51 and not flow.pending
         # Whatever someone changed while trying the demo survives another seed.
         pair = flow.transfers.matched[0]
         conn.execute(
@@ -994,6 +992,13 @@ def test_seeded_history_rolls_back(admin: Engine) -> None:  # noqa: F811
     command.upgrade(CONFIG, "head")
     seed(admin)
     seed_history(admin)
+    # The brokerage account uses a type added in 0003, which stops at 0003.
+    with admin.begin() as conn:
+        for table in ("transactions", "accounts"):
+            column = "id" if table == "accounts" else "account_id"
+            conn.execute(
+                text(f"DELETE FROM {table} WHERE {column} = :id"), {"id": BROKERAGE}
+            )
     command.downgrade(CONFIG, "base")
     assert sa.inspect(admin).get_table_names() == ["alembic_version"]
 

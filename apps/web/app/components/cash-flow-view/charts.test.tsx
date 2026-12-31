@@ -51,6 +51,7 @@ it("keeps missing months and a missing comparison separate from zero", () => {
       periods={periods}
       at={5}
       line={categoryLine("transport", "70", categories)}
+      comparable
       compare={false}
       answer={vendors("first", "2025-12", "transport")}
       back={() => {}}
@@ -75,6 +76,7 @@ it("shows the selected category month, exact change and ledger count together", 
       periods={periods}
       at={5}
       line={categoryLine("groceries", "264", categories)}
+      comparable
       compare={false}
       answer={vendors("normal", "2025-12", "groceries")}
       back={() => {}}
@@ -98,6 +100,7 @@ it("plots refunds below zero, breaks at unknown months and keeps private links c
         end={5}
         at={at}
         line={categoryLine("groceries", "-20", categories)}
+        comparable
         compare={false}
         onOpen={() => {}}
         back={() => {}}
