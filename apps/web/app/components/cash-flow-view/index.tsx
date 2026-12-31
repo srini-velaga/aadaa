@@ -51,9 +51,30 @@ export type { Source } from "./requests";
 type KnownRecaps = {
   answer?: Recaps | null;
   of?: number;
+  last?: { value: Recaps | null; of: number };
   behind?: boolean;
   retry?: () => void;
 };
+
+type Breakdown = Awaited<ReturnType<Source["loadBreakdown"]>>;
+/** While only one of the two was read again, both as they were before. */
+function together(
+  read: Pick<
+    ReturnType<typeof useAnswers<Breakdown>>,
+    "answer" | "of" | "last" | "behind"
+  >,
+  recaps?: KnownRecaps,
+) {
+  const { answer, of, last } = read;
+  const now = { answer, of, recaps };
+  if (!recaps?.answer || recaps.of === undefined || !answer) return now;
+  if (of > recaps.of && !recaps.behind && last?.value && last.of === recaps.of)
+    return { ...now, answer: last.value, of: last.of };
+  const before = recaps.last;
+  if (recaps.of > of && !read.behind && before?.value && before.of === of)
+    return { ...now, recaps: { ...recaps, answer: before.value, of } };
+  return now;
+}
 
 const round =
   "grid size-[44px] shrink-0 place-items-center rounded-full bg-on-ink-control";
@@ -214,7 +235,7 @@ export function View({
   alerts,
   watch,
   accounts = null,
-  recaps,
+  recaps: readRecaps,
   latestRecap = false,
   show,
   version,
@@ -272,18 +293,23 @@ export function View({
   const categories = useCategories();
   const root = useRef<HTMLDivElement>(null);
   const select = useRef<HTMLSelectElement>(null);
-  const { answer, of, behind, again, retry } = useAnswers(
+  const read = useAnswers(
     interval,
     () => source.loadBreakdown(interval),
     version,
   );
+  const { behind, again, retry } = read;
+  const { answer, of, recaps } = together(read, readRecaps);
   const periods: Period[] = answer?.periods ?? [];
   const [initial, setInitial] = useState(target ?? saved);
   const [toRecap, setToRecap] = useState(latestRecap);
   const newest = recaps?.answer?.months[0];
   if (toRecap && recaps?.answer) {
     setToRecap(false);
-    if (newest) setInitial({ period: newest.month, compare: false });
+    if (newest) {
+      setIntervalName("month");
+      setInitial({ period: newest.month, compare: false });
+    }
   }
   if (saved && initial === saved && section !== saved.section)
     setInitial(undefined);

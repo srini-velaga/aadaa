@@ -525,3 +525,29 @@ def test_the_same_address_leads_to_the_recap_again(
     expect(period(page)).to_have_value("2026-10")
     page.evaluate("location.hash = '#review'")
     expect(period(page)).to_have_value("2026-11")
+
+
+def test_new_figures_wait_for_their_recap(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    shown = cash_flow(page, preview_url, "slow-recap")
+    period(page).select_option("2026-11")
+    expect(shown).to_contain_text("52% of income")
+    leave_and_return(page)
+    page.wait_for_timeout(300)
+    expect(shown).to_contain_text("52% of income")
+    page.clock.run_for(6_000)
+    expect(shown).to_contain_text("Partial coverage")
+
+
+def test_the_link_to_the_recap_shows_a_month(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.goto(preview_url + "#cash-flow", wait_until="networkidle")
+    button(page, "Quarter").click()
+    page.evaluate("location.hash = '#review'")
+    expect(period(page)).to_have_value("2026-11")
+    expect(button(page, "Month")).to_have_attribute("aria-pressed", "true")

@@ -68,6 +68,8 @@ oldest of the twelve is not compared.
 
 ## Limits of this
 
+- A month before the last twelve has no recap. Only an account that begins within it leaves open
+  what was kept, so a gap that its recap would have named is not said any more.
 - An uploaded or typed-in account that is no longer used leaves up to six months after its last row
   unknown, until the month after it is archived.
 - A bank's account that is no longer used leaves every month after its bank's last answer unknown,

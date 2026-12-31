@@ -46,13 +46,15 @@ const flow = {
 
 /** What fails works the second time, and an import can finish while the page is open. */
 function later(recap: string) {
-  return recap === "importing"
-    ? "signup"
-    : recap === "undoing"
-      ? "undone"
-      : recap === "failing"
-        ? "normal"
-        : recap;
+  return recap === "slow-recap"
+    ? "missing"
+    : recap === "importing"
+      ? "signup"
+      : recap === "undoing"
+        ? "undone"
+        : recap === "failing"
+          ? "normal"
+          : recap;
 }
 
 function start(name: string, recap: string) {
@@ -70,6 +72,8 @@ function start(name: string, recap: string) {
       if (recap === "slow")
         await new Promise((resolve) => setTimeout(resolve, 1500));
       if ("offline" in window) return null;
+      if (recap === "slow-recap" && asked)
+        await new Promise((resolve) => setTimeout(resolve, 5000));
       const known = recaps(asked++ ? later(recap) : recap);
       // Read before the month that has just finished.
       return known && recap === "outdated"

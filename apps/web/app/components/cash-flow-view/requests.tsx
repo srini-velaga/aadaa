@@ -6,6 +6,14 @@ export type Source = Pick<
   "loadBreakdown" | "loadVendors" | "openTransactions" | "sessionId"
 >;
 
+/** An answer, the version that it is about, and the newest version that was read. */
+interface Answer<T> {
+  value: T | null;
+  of: number;
+  latest: number;
+  last?: { value: T | null; of: number };
+}
+
 /**
  * One cache per mounted view. An answer only fills the slot that requested it. A new
  * version asks again, and the old answer stays until there is another one.
@@ -16,9 +24,7 @@ export function useAnswers<T>(
   version = 0,
 ) {
   const asked = useRef(new Map<string, number>());
-  const [answers, setAnswers] = useState<
-    Record<string, { value: T | null; of: number; latest: number }>
-  >({});
+  const [answers, setAnswers] = useState<Record<string, Answer<T>>>({});
   const [tries, countTries] = useState(0);
   // Retry clears a failed answer even when the key and reader stay the same.
   const found = key ? answers[key] : undefined;
@@ -50,7 +56,12 @@ export function useAnswers<T>(
               ...all,
               [key]: kept
                 ? { ...old, latest: version }
-                : { value: next, of: version, latest: version },
+                : {
+                    value: next,
+                    of: version,
+                    latest: version,
+                    last: old && { value: old.value, of: old.of },
+                  },
             };
           });
       });
@@ -59,6 +70,8 @@ export function useAnswers<T>(
     answer,
     /** The version that the answer is about. */
     of: found?.of ?? version,
+    /** The one before it. */
+    last: found?.last,
     /** Whether a newer one was asked for and could not be read. */
     behind: !!found && found.of !== found.latest,
     /** Asks again, and keeps what is there until then. */

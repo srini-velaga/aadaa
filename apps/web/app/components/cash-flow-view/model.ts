@@ -205,13 +205,15 @@ export function standing(p: Period, recaps?: Recaps | null) {
   const months = recaps?.months ?? [];
   const between = (start: string, end: string) =>
     months.filter(({ month }) => month + "-01" >= start && month + "-01" < end);
-  /** Finished months without any transaction, with others before and after them. */
+  /** Finished months without any transaction. Only those have no recap. */
   const without = (start: string, end: string) => {
     const found: string[] = [];
-    const oldest = months.at(-1)?.month ?? "";
-    for (let month = start.slice(0, 7); month + "-01" < end;) {
-      if (month > oldest && months.length && month < months[0].month)
-        if (!months.some((each) => each.month === month)) found.push(month);
+    const oldest = months.at(-1)?.month;
+    const now = recaps?.as_of.slice(0, 7) ?? "";
+    let month = start.slice(0, 7);
+    while (oldest && month + "-01" < end && month < now) {
+      if (month > oldest && !months.some((each) => each.month === month))
+        found.push(month);
       month = addMonths(month, 1);
     }
     return found;
