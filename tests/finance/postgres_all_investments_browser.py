@@ -214,4 +214,15 @@ def test_browser_all_investments(
         page.set_viewport_size({"width": 320, "height": 780})
         page.add_style_tag(content="html { font-size: 200% }")
         assert_fits(page, "all investments in large text")
+
+        # Only one account is left, so there is no view of all of them to go back to.
+        picker.select_option(label="Retirement")
+        expect(retirement).to_contain_text("$21,000.00")
+        with admin.begin() as conn:
+            conn.exec_driver_sql(
+                "UPDATE accounts SET archived_at = now() WHERE id = %s", (RETIREMENT,)
+            )
+        page.reload()
+        expect(account).to_contain_text("Brokerage value$12,000.00")
+        expect(together).to_have_count(0)
         browser.close()

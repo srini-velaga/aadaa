@@ -385,6 +385,38 @@ describe("Investments", () => {
     expect(text).not.toContain("holds nothing");
   });
 
+  it("claims no full balance for accounts that it leaves out", () => {
+    const text = content(
+      renderToStaticMarkup(
+        <Investments
+          state="ready"
+          name="Portfolio"
+          data={{
+            ...portfolio,
+            accountValue: "500.00",
+            holdingsAsOf: null,
+            positions: [],
+            cash: null,
+            portfolio: {
+              cash: [],
+              cashUnavailable: [],
+              accounts: portfolio.portfolio.accounts.map((account, index) =>
+                index
+                  ? { ...account, currency: "EUR", status: "unsupported" }
+                  : { ...account, holdings_as_of: null },
+              ),
+            },
+          }}
+        />,
+      ),
+    );
+    expect(text).toContain("Retirement is in another currency");
+    expect(text).toContain(
+      "The total is made of balances that were reported without a list of holdings.",
+    );
+    expect(text).not.toContain("The full balance is counted");
+  });
+
   it("does not call cash zero that one of the accounts did not report", () => {
     const text = content(
       renderToStaticMarkup(

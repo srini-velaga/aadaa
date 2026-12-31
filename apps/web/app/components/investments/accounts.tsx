@@ -321,7 +321,8 @@ function Views({
     function restore(state: Entry | null) {
       if (window.location.pathname !== PAGE) return;
       const place = state?.investment;
-      if (place === undefined) return show(start.id);
+      // With one account left there is no view of all of them together.
+      if (place === undefined || accounts.length === 1) return show(start.id);
       const id = accounts[place - 1]?.id ?? null;
       show(checkOf(id) === state?.check ? id : null);
     }

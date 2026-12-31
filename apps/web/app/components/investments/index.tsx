@@ -17,14 +17,15 @@ export type { InvestmentsData, InvestmentsProps } from "./investments.types";
 /** Why there is nothing to list. */
 function emptyText(data: InvestmentsData, holdings: readonly Holding[]) {
   if (!data.holdingsAsOf) {
-    const from = data.portfolio
-      ? "These accounts have"
-      : data.institution
-        ? `${data.institution} reported`
-        : "This account has";
-    return data.accountValue === null
-      ? "Holdings are unknown. No complete list has been reported."
-      : `${from} a balance without a list of holdings. The full balance is counted.`;
+    if (data.accountValue === null)
+      return "Holdings are unknown. No complete list has been reported.";
+    // Accounts that are left out are named above, with what is known of them.
+    if (data.portfolio)
+      return "The total is made of balances that were reported without a list of holdings.";
+    const from = data.institution
+      ? `${data.institution} reported`
+      : "This account has";
+    return `${from} a balance without a list of holdings. The full balance is counted.`;
   }
   if (holdings.length > 1) return null;
   if (data.cash === null)

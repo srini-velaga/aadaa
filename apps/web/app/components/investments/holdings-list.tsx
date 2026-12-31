@@ -15,10 +15,10 @@ import type { Holding } from "./parts";
 
 const PRICE_DIGITS = 6;
 
-// Whole class names, because Tailwind only finds those.
+// Whole class names, because Tailwind only finds those. With very large text the value
+// goes below the name, which needs the whole line.
 const columns =
   "grid-cols-[minmax(0,1fr)_fit-content(48%)_1rem] @max-[12rem]:grid-cols-[minmax(0,1fr)_1rem] lg:grid-cols-[minmax(0,1fr)_8rem_6rem_9rem_1rem]";
-// With very large text the value goes below the name, which needs the whole line.
 /** Below lg these are one text under the name or the value. */
 const column = "hidden text-right tabular-nums lg:block";
 
