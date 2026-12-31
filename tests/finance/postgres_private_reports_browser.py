@@ -251,7 +251,7 @@ def test_browser_private_reports(
         # A new owner gets a first step, and nothing of the owner before.
         sign_in(page, second)
         page.goto(url + "/overview")
-        step = main.get_by_role("button", name="Add account")
+        step = main.get_by_role("button", name="Enter by hand")
         expect(step).to_be_visible()
         expect(main.get_by_role("group", name="Period")).to_have_count(0)
         expect(flow).to_have_count(0)

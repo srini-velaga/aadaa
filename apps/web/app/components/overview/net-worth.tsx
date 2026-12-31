@@ -10,7 +10,12 @@ import { HillsScene } from "../hills/hills-scene";
 import { Birds } from "../hills/birds";
 import { Sun } from "../hills/sun";
 import { scaleOf } from "../hills/hills";
-import { formatTransactionDate as date } from "../transactions/transactions.format";
+import { isDebt } from "../accounts/balance-label";
+import { getAccountTypeLabel } from "../manual-accounts/manual-accounts.validation";
+import {
+  amountDirection,
+  formatTransactionDate as date,
+} from "../transactions/transactions.format";
 import { localToday, money, shortDate, signed } from "./format";
 import {
   comparable,
@@ -28,6 +33,8 @@ type Estimate = Schema["EstimatedHistory"];
 /** Estimated months carry both, and an older API sends neither. */
 type Point = Schema["NetWorthPoint"] &
   Partial<Pick<Schema["EstimatedPoint"], "estimated">>;
+
+type OnlyAccount = Pick<Schema["DemoAccount"], "kind" | "source">;
 
 const tile = "relative flex flex-col overflow-hidden rounded-[1.75rem] bg-mint";
 const head = "relative z-10 p-5 sm:p-8";
@@ -51,9 +58,11 @@ function Sky() {
 /** The tile without figures, for a first step in the same place. */
 export function NetWorthFrame({
   className = "min-h-80",
+  landscape = <Ground />,
   children,
 }: {
   className?: string;
+  landscape?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -64,9 +73,7 @@ export function NetWorthFrame({
       <div className={`${head} ${skySpace} max-sm:pt-18 max-w-xl`}>
         {children}
       </div>
-      <div className="relative min-h-24 flex-1">
-        <Ground />
-      </div>
+      <div className="relative min-h-24 flex-1">{landscape}</div>
     </div>
   );
 }
@@ -212,29 +219,52 @@ function openMonth({ interval, day, as_of }: Overview) {
 /**
  * What the figure is called. A part of the money is never called net worth.
  */
-function nameOf({ coverage: { included, total }, net_worth }: Overview) {
+function nameOf(
+  { coverage: { included, total }, net_worth }: Overview,
+  only?: OnlyAccount,
+) {
+  if (only) {
+    const name = `${getAccountTypeLabel(only.kind)} balance`;
+    if (!isDebt(only.kind)) return name;
+    const direction = amountDirection(net_worth ?? "0");
+    return direction === "out"
+      ? `${name} owed`
+      : direction === "in"
+        ? `${name} in your favor`
+        : name;
+  }
   if (included >= total || net_worth === null) return "Net worth";
   return included === 1 ? "Known balance" : "Known net worth";
 }
 
 /** One line for the date, the accounts and anything that makes the figure less sure. */
-function About({ report }: { report: Overview }) {
-  const { day, as_of, oldest_balance, coverage, warnings } = report;
+function About({ report, only }: { report: Overview; only?: OnlyAccount }) {
+  const { as_of, oldest_balance, coverage, warnings } = report;
   const { included, total } = coverage;
+  const byHand = only?.source === "manual";
+  // The report's day also moves on with accounts that are not here any more.
+  const day = (byHand && oldest_balance) || report.day;
   // The report's own clock is in UTC, which can already be on the next day.
   const today = day === as_of.slice(0, 10) || day === localToday();
   const has = (code: string) => warnings.some((one) => one.code === code);
   const facts = [
+    byHand && "Updated by hand",
     today ? (
-      "Updated today"
+      byHand ? (
+        "Today"
+      ) : (
+        "Updated today"
+      )
     ) : (
       <>
         As of <time dateTime={day}>{date(day)}</time>
       </>
     ),
-    included < total
-      ? `${included} of ${total} accounts included`
-      : `${total} ${total === 1 ? "account" : "accounts"}`,
+    byHand
+      ? null
+      : included < total
+        ? `${included} of ${total} accounts included`
+        : `${total} ${total === 1 ? "account" : "accounts"}`,
     oldest_balance &&
       oldest_balance < day &&
       `Oldest balance from ${shortDate(oldest_balance, day)}`,
@@ -257,6 +287,7 @@ export function NetWorth({
   report,
   announce = true,
   tall = false,
+  only,
   missing,
   children,
 }: {
@@ -265,6 +296,8 @@ export function NetWorth({
   announce?: boolean;
   /** Another period needs all of the room, so this one keeps it. */
   tall?: boolean;
+  /** The one account that there is, which names the figure until it has a history. */
+  only?: OnlyAccount;
   /** What the figure leaves out, in the tile, because it must not be overlooked. */
   missing?: (estimate: Estimate | null) => ReactNode;
   /** What else there is to know, below the tile, given the estimate that shows. */
@@ -299,6 +332,8 @@ export function NetWorth({
   const currency = report?.currency ?? "USD";
   const interval = drawnFrom?.interval ?? "month";
   const shape = shapeOf(history, interval, recent);
+  const single =
+    shape === "none" && report?.net_worth != null ? only : undefined;
   const view = useMemo(
     () => readNetWorth({ currency, interval, points: history }, "en-US", name),
     [history, currency, interval, name],
@@ -360,9 +395,16 @@ export function NetWorth({
         {report && <Sky />}
         <div className={`${head} ${skySpace} @container`}>
           <h2 className="font-semibold max-sm:min-h-12 max-sm:pr-[min(7rem,40%)] sm:text-lg">
-            {report ? nameOf(report) : "Net worth"}
+            {report ? nameOf(report, single) : "Net worth"}
           </h2>
-          <SceneAmount amount={report && report.net_worth} />
+          <SceneAmount
+            amount={
+              report &&
+              (single && isDebt(single.kind)
+                ? (report.net_worth?.replace(/^-/, "") ?? null)
+                : report.net_worth)
+            }
+          />
           {!report && (
             // As tall as the words of a full year, so that the hills stay in place.
             <p
@@ -400,7 +442,7 @@ export function NetWorth({
               )}
               {/* On phones the words for a month take its place. */}
               <div className={month ? "max-sm:hidden" : ""}>
-                <About report={report} />
+                <About report={report} only={single} />
               </div>
             </div>
           )}

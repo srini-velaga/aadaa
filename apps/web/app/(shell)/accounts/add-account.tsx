@@ -1,17 +1,10 @@
 "use client";
 
-import {
-  ArrowLeft,
-  ChevronRight,
-  Landmark,
-  PencilLine,
-  Upload,
-} from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import type { Way } from "../../components/accounts/sheet-state";
 import { startWith } from "../../components/csv-import/start-with";
 import { CreateManualAccountForm } from "../../components/manual-accounts/create-manual-account-form";
 import type {
@@ -20,7 +13,6 @@ import type {
   ManualAccountSaved,
 } from "../../components/manual-accounts/manual-accounts.types";
 import {
-  ICON_CLASS,
   INPUT_CLASS,
   LABEL_CLASS,
   PRIMARY_BUTTON_CLASS,
@@ -28,89 +20,6 @@ import {
 } from "../../components/transactions/transactions.styles";
 
 const IMPORT = "/transactions/import";
-
-const WAYS = [
-  {
-    way: "bank",
-    icon: Landmark,
-    name: "Connect a bank",
-    text: "Balances and transactions update automatically.",
-  },
-  {
-    way: "file",
-    icon: Upload,
-    name: "Upload a file",
-    text: "Import transactions from a bank’s CSV file.",
-  },
-  {
-    way: "type",
-    icon: PencilLine,
-    name: "Enter by hand",
-    text: "Track cash, a loan or a home yourself.",
-  },
-] as const;
-
-/** The question that comes before each way to add an account. */
-export function AddChoice({
-  notBank,
-  onPick,
-}: {
-  /** Why no bank can be connected right now. */
-  notBank: string | null;
-  onPick: (way: Way) => void;
-}) {
-  const id = useId();
-  return (
-    <ul
-      aria-label="Ways to add an account"
-      className="grid grid-cols-1 gap-2.5"
-    >
-      {WAYS.map(({ way, icon: Icon, name, text }) => {
-        const reason = way === "bank" ? notBank : null;
-        return (
-          <li key={way} className="@container min-w-0">
-            <button
-              type="button"
-              aria-labelledby={`${id}-${way}`}
-              aria-describedby={`${id}-${way}-text`}
-              aria-disabled={reason ? true : undefined}
-              onClick={() => !reason && onPick(way)}
-              className="flex w-full cursor-pointer items-center gap-3.5 rounded-3xl bg-white p-4 text-left wrap-anywhere transition-colors hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink aria-disabled:cursor-not-allowed aria-disabled:hover:bg-white"
-            >
-              {/* At very large text the words need the room. */}
-              <span aria-hidden="true" className="@max-[13rem]:hidden">
-                <span className={ICON_CLASS}>
-                  <Icon size={20} />
-                </span>
-              </span>
-              <span className="block min-w-0 grow">
-                <span
-                  id={`${id}-${way}`}
-                  className="block text-lg leading-7 font-bold"
-                >
-                  {name}
-                </span>
-                <span
-                  id={`${id}-${way}-text`}
-                  className="block text-sm leading-6 text-muted"
-                >
-                  {reason ?? text}
-                </span>
-              </span>
-              {!reason && (
-                <ChevronRight
-                  size={18}
-                  aria-hidden
-                  className="shrink-0 text-muted @max-[13rem]:hidden"
-                />
-              )}
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
 
 /** Returns to the question. It waits while something is being saved. */
 export function BackToWays({

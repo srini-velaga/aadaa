@@ -20,7 +20,7 @@ import {
 import { Alerts } from "./alerts";
 import type { AlertList } from "./alert-model";
 import { DemoAccountsSheet } from "../accounts/demo-accounts-sheet";
-import { AccountsSheetState } from "../accounts/sheet-state";
+import { AccountsSheetState, useAccountsSheet } from "../accounts/sheet-state";
 import type { TransactionRecord } from "../transactions/transactions.types";
 import { AccountsTile } from "./accounts-tile";
 import { Balances } from "./balances";
@@ -40,6 +40,7 @@ import type { MonthlyPlanSource } from "../monthly-plan/model";
 import type { Forecast, OpenPayment } from "./payments";
 import type { LoadMonth } from "./expected-detail";
 
+import { arrivalNews, arrivingOf, FirstVisit, isArriving } from "./first-visit";
 import { FailedNetWorth, NetWorth } from "./net-worth";
 import {
   firstMonth,
@@ -393,6 +394,25 @@ function Page({
     typeof queue === "number" ? queue : queue?.transfers_to_review.length;
   const all = useAnswer(list.request);
   const names = active(all);
+  const sheet = useAccountsSheet()!;
+  // The demo has no banks to wait for.
+  const arriving = arrivingOf(
+    signedIn ? (all ?? null) : null,
+    sheet.banks?.list,
+  );
+  const { wake } = sheet;
+  // The sheet follows the banks until everything is here. Then Overview reads it too.
+  const starting =
+    signedIn &&
+    !!all &&
+    (all.length === 0 || all.some((one) => isArriving(one, undefined)));
+  useEffect(() => {
+    if (starting) wake();
+  }, [starting, wake]);
+  const latest = useAnswer(recent.request);
+  const known = useAnswer(overview.request);
+  const [waited, setWaited] = useState(false);
+  if (arriving.size > 0 && !waited) setWaited(true);
   const whole =
     !!year && withoutTheEmptyStart(year.history).length < year.history.length;
   return (
@@ -403,16 +423,41 @@ function Page({
         fallback={<NetWorth />}
         failureWrapper={FailedNetWorth}
       >
-        {(report) => (
-          <Balances
-            report={report}
-            accounts={all ?? null}
-            archived={all && all.length > 0}
-            signedIn={signedIn}
-            tall={isTall(year)}
-          />
-        )}
+        {(report) => {
+          const balances = (
+            <Balances
+              report={report}
+              accounts={all ?? null}
+              // An empty list with banks that are not known is no first visit.
+              archived={all && (all.length > 0 || (signedIn ? null : false))}
+              signedIn={signedIn}
+              tall={isTall(year)}
+              only={names?.length === 1 && signedIn ? names[0] : undefined}
+              arriving={arriving}
+            />
+          );
+          return signedIn ? (
+            <FirstVisit
+              owner={source.sessionId}
+              report={report}
+              accounts={all}
+              banks={sheet.banks}
+              arriving={arriving}
+              flow={covered}
+              latest={latest}
+            >
+              {balances}
+            </FirstVisit>
+          ) : (
+            balances
+          );
+        }}
       </Section>
+      {signedIn && (
+        <p role="status" className="sr-only">
+          {waited && known ? arrivalNews(known.coverage, arriving.size) : ""}
+        </p>
+      )}
       {periods.length > 0 && (
         <PeriodChoice
           period={period}
@@ -440,7 +485,11 @@ function Page({
               <Retry name="Questions to review" retry={questions.retry} />
             )}
             {all?.length !== 0 && (
-              <div className={names?.length === 0 ? "" : columns}>
+              <div
+                className={
+                  names?.length === 0 || latest?.length === 0 ? "" : columns
+                }
+              >
                 {names?.length !== 0 && (
                   <Section
                     {...list}
@@ -456,6 +505,7 @@ function Page({
                             report={null}
                             links={source}
                             signedIn={signedIn}
+                            arriving={arriving}
                           />
                         }
                       >
@@ -464,6 +514,7 @@ function Page({
                           request={overview.request}
                           links={source}
                           signedIn={signedIn}
+                          arriving={arriving}
                         />
                       </Suspense>
                     )}

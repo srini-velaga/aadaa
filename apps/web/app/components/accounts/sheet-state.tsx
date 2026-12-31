@@ -12,6 +12,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import type { BankView } from "../../(shell)/accounts/bank-status";
 import { readQuarter, type Quarter } from "../card-rewards/model";
 
 /** The accounts, their banks and the archived ones, in a sheet on Overview. The ways to
@@ -24,6 +25,16 @@ export type Way = "file" | "type" | "bank";
 export interface SheetTarget {
   bank?: string;
   quarter?: Quarter;
+}
+
+/** What the sheet has found out about the banks, which Overview needs at the start. */
+export interface SeenBanks {
+  /** Undefined while they load, and null when they could not be loaded. */
+  list: readonly BankView[] | null | undefined;
+  /** Why no bank can be connected right now. */
+  refusal: string | null;
+  /** Whether a bank may still appear from a sign-in without a clear answer. */
+  expected: boolean;
 }
 
 const views: Record<string, "manage" | "add" | undefined> = {
@@ -40,20 +51,28 @@ function useSheetState() {
   /** Whether only the adding was asked for, so that leaving it closes the sheet. */
   const [direct, setDirect] = useState(false);
   const [target, setTarget] = useState<SheetTarget>();
+  const [banks, setBanks] = useState<SeenBanks>();
   /** Set while a bank is being connected, which must not be dropped. */
   const connecting = useRef(false);
 
-  const show = useCallback((view: "manage" | "add", next?: SheetTarget) => {
-    setOpen(true);
-    setVisited(true);
-    // Copies, so that the same alert can lead to its card again.
-    setTarget(
-      next && { ...next, quarter: next.quarter && { ...next.quarter } },
-    );
-    if (connecting.current) return;
-    setWay(view === "add" ? "ask" : null);
-    setDirect(view === "add");
+  const wake = useCallback(() => setVisited(true), []);
+  const setConnecting = useCallback((on: boolean) => {
+    connecting.current = on;
   }, []);
+  const show = useCallback(
+    (view: "manage" | "add", next?: SheetTarget, way?: Way) => {
+      setOpen(true);
+      setVisited(true);
+      // Copies, so that the same alert can lead to its card again.
+      setTarget(
+        next && { ...next, quarter: next.quarter && { ...next.quarter } },
+      );
+      if (connecting.current) return;
+      setWay(view === "add" ? (way ?? "ask") : null);
+      setDirect(view === "add");
+    },
+    [],
+  );
 
   // The address opens it too, and the browser's own Back closes it.
   useEffect(() => {
@@ -75,8 +94,8 @@ function useSheetState() {
   }, [show]);
 
   return useMemo(() => {
-    function visit(view: "manage" | "add", next?: SheetTarget) {
-      show(view, next);
+    function visit(view: "manage" | "add", next?: SheetTarget, way?: Way) {
+      show(view, next, way);
       const hash = view === "add" ? "#add-account" : "#accounts";
       if (views[window.location.hash])
         window.history.replaceState(window.history.state, "", hash);
@@ -90,10 +109,13 @@ function useSheetState() {
       direct,
       target,
       manage: (next?: SheetTarget) => visit("manage", next),
-      add: () => visit("add"),
-      setConnecting(on: boolean) {
-        connecting.current = on;
-      },
+      /** Asks which way first, unless one was picked already. */
+      add: (way?: Way) => visit("add", undefined, way),
+      /** Reads the banks and accounts without opening it. */
+      wake,
+      banks,
+      setBanks,
+      setConnecting,
       close() {
         setOpen(false);
         if (window.history.state?.accountsSheet) window.history.back();
@@ -105,7 +127,7 @@ function useSheetState() {
           );
       },
     };
-  }, [open, visited, way, direct, target, show]);
+  }, [open, visited, way, direct, target, show, wake, setConnecting, banks]);
 }
 
 export type AccountsSheet = ReturnType<typeof useSheetState>;

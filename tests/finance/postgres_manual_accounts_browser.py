@@ -71,7 +71,7 @@ def test_browser_manual_accounts(
         expect(title).to_be_visible()
         expect(sheet).to_contain_text("No accounts yet.")
         scene = main.locator(".bg-mint").first
-        expect(scene).to_contain_text("Start with an account")
+        expect(scene).to_contain_text("Welcome to aadaa")
         opener = sheet.get_by_role("button", name="Add account")
         opener.click()
         expect(ways).to_be_focused()
@@ -121,7 +121,7 @@ def test_browser_manual_accounts(
         # On the page itself, a row leads to what happened in the account.
         sheet.get_by_role("button", name="Close").click()
         row = main.get_by_role("link", name=re.compile("^Reserve"))
-        expect(row).to_contain_text("Unavailable")
+        expect(row).to_contain_text("Balance unknown")
         main.get_by_role("link", name="Manage banks & accounts").click()
         expect(reserve).to_contain_text("Unavailable")
 
