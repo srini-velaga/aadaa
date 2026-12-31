@@ -3,7 +3,7 @@ import { PendingTransactions } from "../../../components/transactions/transactio
 export default function LoadingTransactions() {
   return (
     <>
-      <PageTitle>Transactions</PageTitle>
+      <PageTitle withButton>Transactions</PageTitle>
       <PendingTransactions announce={false} />
     </>
   );

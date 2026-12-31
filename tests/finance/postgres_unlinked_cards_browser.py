@@ -15,6 +15,7 @@ from postgres_sign_in_browser import (  # noqa: F401
     PretendAuth,
     assert_fits,
     auth,
+    open_section,
     running,
     sign_in,
 )
@@ -127,6 +128,7 @@ def test_browser_unlinked_cards(
 
         # After the page is left, only the details offer to take it back.
         page.goto(url + "/transactions")
+        page.get_by_role("button", name="Filters", exact=True).click()
         page.get_by_label("Category", exact=True).select_option(label="Unlinked cards")
         expect(page.locator("[data-transaction-id]")).to_have_count(4)
         expect(question).to_have_count(0)
@@ -143,6 +145,7 @@ def test_browser_unlinked_cards(
         settings.goto(url + "/sign-in")
         sign_in(settings, next(iter(USERS)))
         settings.goto(url + "/settings")
+        open_section(settings, "Categories & rules")
         section = settings.get_by_role("region", name="Categories you always use")
         expect(section.get_by_role("listitem")).to_contain_text(
             "Unlinked cards, used for 4 transactions"

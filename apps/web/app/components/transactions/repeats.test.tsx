@@ -81,8 +81,6 @@ const rows = (repeats = list(), recurringOnly = false) =>
       onOpen={noop}
       onLoadMore={noop}
       onRetry={noop}
-      onRemoveFilter={noop}
-      onClearFilters={noop}
     />,
   );
 

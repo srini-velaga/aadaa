@@ -1,4 +1,3 @@
-import { Tags } from "lucide-react";
 import { useId, useState } from "react";
 import { Retry } from "../../components/report";
 import {
@@ -7,10 +6,8 @@ import {
   countTransactions,
 } from "../../components/transactions/transactions.format";
 import {
-  ICON_CLASS,
   INPUT_CLASS,
   LABEL_CLASS,
-  TILE_CLASS,
 } from "../../components/transactions/transactions.styles";
 import type { TransactionCategoryOption } from "../../components/transactions/transactions.types";
 import {
@@ -117,21 +114,14 @@ export function CategoryRules({
 }) {
   const { busy, run, status } = useSaves(reload);
   return (
-    <section
-      id="categories"
-      aria-labelledby="categories-heading"
-      className={`${TILE_CLASS} mb-4 scroll-mt-4 wrap-anywhere text-ink`}
-    >
-      <span aria-hidden="true" className={ICON_CLASS}>
-        <Tags size={20} />
-      </span>
-      <h2
-        id="categories-heading"
-        className="mt-4 text-2xl font-bold tracking-tight"
+    <section aria-labelledby="category-rules-heading">
+      <h3
+        id="category-rules-heading"
+        className="text-lg font-bold tracking-tight"
       >
         {NAME}
-      </h2>
-      <p className="mt-3 mb-4 max-w-prose leading-7 text-muted">
+      </h3>
+      <p className="mt-2 mb-4 max-w-prose text-sm leading-6 text-muted">
         Transactions with these words in their description get the category you
         chose. If several match, the longest wins. A category you set on a
         single transaction always comes first.
@@ -142,7 +132,7 @@ export function CategoryRules({
       ) : rules === undefined ? (
         <p role="status">Loading your categories…</p>
       ) : rules.length === 0 ? (
-        <p className="leading-7 text-muted">
+        <p className="text-sm leading-6 text-muted">
           None yet. Open a transaction, choose a category for it, then use it
           for new ones too.
         </p>

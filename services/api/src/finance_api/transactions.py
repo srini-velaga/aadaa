@@ -2,9 +2,11 @@
 
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from dataclasses import asdict, astuple, dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, Any, Literal, Self
 from unicodedata import combining, normalize
 from uuid import UUID
@@ -47,7 +49,7 @@ from database.sync import load_ledger_and_gaps
 from database.unlinked_cards import PaymentsChanged, count_card_payments
 from database.watches import load_watches
 
-from .accounts import NOT_FOUND, Access, Day
+from .accounts import NOT_FOUND, Access, Day, _accounts
 from .demo import DemoAccess
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
@@ -129,7 +131,7 @@ class Filters(BaseModel):
             raise ValueError("The end date cannot be before the start date")
         return end
 
-    def match(self, row: Transaction) -> bool:
+    def match(self, row: Transaction, move_name: str = "") -> bool:
         return (
             (self.account_id is None or row.account_id == self.account_id)
             and (self.start is None or row.posted_on >= self.start)
@@ -139,7 +141,15 @@ class Filters(BaseModel):
                 or (row.shown_category or "uncategorized") == self.category
             )
             and (self.status is None or row.pending == (self.status == Status.PENDING))
-            and _plain(self.search) in _plain(row.merchant or "")
+            and (self._found_in(row.merchant or "") or self._found_in(move_name))
+        )
+
+    def _found_in(self, merchant: str) -> bool:
+        """In the bank's own text, or without underscores, as the website shows it."""
+        wanted, text = _plain(self.search), _plain(merchant)
+        shown = " ".join(wanted.replace("_", " ").split())
+        return wanted in text or (
+            shown != "" and shown in " ".join(text.replace("_", " ").split())
         )
 
     def could_match(self, account_id: UUID | None, day: date | None) -> bool:
@@ -555,15 +565,45 @@ def _watch(
     raise HTTPException(404, "Watch not found")
 
 
+def _move_names(
+    conn: Connection, owner: UUID, filters: Filters, ledger: Ledger
+) -> dict[UUID, str]:
+    """How the page can name each move, such as "To Savings"."""
+    if not filters.search:
+        return {}
+    names = {account.id: account.name for account in _accounts(conn, owner)}
+    moves = {}
+    for row in ledger.rows:
+        reason = ledger.reasons.get(row.id)
+        own, other = (
+            names.get(account)
+            for account in (row.account_id, reason and reason.counterpart_account_id)
+        )
+        if own is None or other is None:
+            continue
+        moves[row.id] = (
+            f"{own} to {other}"
+            if row.amount.amount < 0
+            else f"{other} to {own} from {other}"
+        )
+    return moves
+
+
 def _found(
-    filters: Filters, ledger: Ledger, watch: Watch | None = None
+    filters: Filters,
+    ledger: Ledger,
+    watch: Watch | None = None,
+    move_names: Mapping[UUID, str] = MappingProxyType({}),
 ) -> list[Transaction]:
     """Every row that matches, pending ones first, then the newest."""
     if filters.account_id is not None and filters.account_id not in ledger.account_ids:
         raise HTTPException(404, "Account not found")
-    found = filter(filters.match, ledger.rows)
-    if watch:
-        found = filter(watch.includes, found)
+    found = [
+        row
+        for row in ledger.rows
+        if filters.match(row, move_names.get(row.id, ""))
+        and (watch is None or watch.includes(row))
+    ]
     return sorted(found, key=Position.of, reverse=True)
 
 
@@ -596,7 +636,12 @@ def _page(
     demo: bool = False,
 ) -> TransactionPage:
     ledger = _ledger(conn, owner, rows, decisions, demo)
-    matches = _found(filters, ledger, _watch(conn, owner, filters, demo))
+    matches = _found(
+        filters,
+        ledger,
+        _watch(conn, owner, filters, demo),
+        _move_names(conn, owner, filters, ledger),
+    )
     found = [
         row
         for row in matches

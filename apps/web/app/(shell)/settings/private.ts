@@ -81,8 +81,7 @@ export function privacySource(session: Session) {
       if (status === 202) {
         note("started");
         // Someone else may have signed in here since.
-        if (session.getSnapshot().sessionId === sessionId)
-          void session.signOut();
+        if (session.getSnapshot().sessionId === sessionId) void session.end();
         return { state: "started" };
       }
       if (status === 403) {

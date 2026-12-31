@@ -11,7 +11,6 @@ import type {
   AuthenticatorSetup,
   AuthErrorState,
   AuthFlowState,
-  AuthMfaInput,
   AuthPendingAction,
   AuthSignInInput,
   Passkey,
@@ -65,6 +64,10 @@ function timedFetch(
   setTimeout(() => stop.abort(), TIMEOUT_MS);
   return fetch(input, { ...init, cache: "no-store", signal: stop.signal });
 }
+
+/** The others show the reason that a tab tells them, except for its own sign-out. */
+const heard = (reason: SignedOutReason): SignedOutReason =>
+  reason === "user_signed_out" ? "signed_out_elsewhere" : reason;
 
 /** Whether Supabase says that a session no longer exists. */
 function isGone(error: unknown) {
@@ -161,17 +164,23 @@ async function oneTabAtATime<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+const CANCELED: AuthErrorState = {
+  kind: "canceled",
+  message: "Passkey sign-in was canceled.",
+  canRetry: true,
+  during: "using_passkey",
+};
+
+/**
+ * The private project's codes last this long, see docs/private-environment.md. Supabase
+ * gives the same answer to a wrong code as to an old one.
+ */
+const EMAIL_CODE_LASTS_MS = 10 * 60_000;
+
 // Server messages can repeat what was typed, so none of them are shown or logged.
 function describe(error: unknown): AuthErrorState {
   if (error instanceof SessionProblem)
     return { kind: "transient", message: error.message, canRetry: true };
-  if (isAuthError(error) && error.code === "otp_expired")
-    return {
-      kind: "invalid_code",
-      message:
-        "That code is wrong or has expired. Check it, or ask for a new one.",
-      canRetry: false,
-    };
   // Also in a tab from before the robot check was turned on, which knows nothing of it.
   if (isAuthError(error) && error.code === "captcha_failed")
     return {
@@ -179,13 +188,9 @@ function describe(error: unknown): AuthErrorState {
       message: "Reload this page, then sign in again.",
       canRetry: false,
     };
-  // Also when the person closed the window, or let it wait for too long.
+  // The browser says the same when nobody answers it for too long.
   if (error instanceof DOMException && error.name === "NotAllowedError")
-    return {
-      kind: "transient",
-      message: "No passkey was used. Try again, or use your email instead.",
-      canRetry: true,
-    };
+    return CANCELED;
   if (isAuthError(error) && error.code === "webauthn_challenge_expired")
     return {
       kind: "transient",
@@ -225,6 +230,8 @@ export function createSession(
   let retryAction: (() => Promise<void>) | null = null;
   // Whether the stored session came from this sign-in's email code.
   let emailVerified = false;
+  /** Takes the device's own prompt for a passkey away. */
+  let stopAsking = () => {};
   // The session behind what is on screen, at either level.
   let shownId: string | null = null;
   let lastChange: Promise<unknown> = Promise.resolve();
@@ -441,7 +448,11 @@ export function createSession(
     generation += 1;
     retryAction = null;
     clear(reason);
-    emit({ ...LOADING, flow: signedOut(reason) });
+    // That someone signed out is said once the server has confirmed it.
+    emit({
+      ...LOADING,
+      flow: signedOut(reason === "user_signed_out" ? undefined : reason),
+    });
   }
 
   async function run(
@@ -457,7 +468,10 @@ export function createSession(
       result = await work(connection.client);
     } catch (error) {
       failed = true;
-      result = error instanceof PageLeft ? {} : { error: describe(error) };
+      result =
+        error instanceof PageLeft
+          ? {}
+          : { error: { ...describe(error), during: pendingAction } };
     }
     if (mine !== generation) return;
     if (failed) retryAction = () => run(pendingAction, work);
@@ -496,8 +510,7 @@ export function createSession(
         flow: {
           step: "mfa_challenge",
           email,
-          method: "authenticator",
-          challengeStatus: "active",
+          codeStatus: "active",
         },
         sessionId: null,
       };
@@ -594,8 +607,8 @@ export function createSession(
     });
 
   /**
-   * Ends a session that this tab has already forgotten. Resolves to true when the
-   * server confirms, or false when the session was already gone. Can be repeated.
+   * Ends a session that this tab has already forgotten. Resolves when the server
+   * confirms, also if the session was already gone. Can be repeated.
    */
   function ending({ access_token, refresh_token }: StoredSession) {
     const send = async () => {
@@ -608,13 +621,12 @@ export function createSession(
       if (status === 401) {
         // The token may only have expired, so ask Supabase for a new one.
         const { data, error } = await apart().refreshSession({ refresh_token });
-        if (isGone(error)) return false;
+        if (isGone(error)) return;
         if (!data.session) throw error;
         ({ access_token, refresh_token } = data.session);
         status = await send();
       }
       if (status !== 204) throw new Error("Not confirmed");
-      return true;
     };
   }
 
@@ -673,10 +685,7 @@ export function createSession(
       error.code !== "over_email_send_rate_limit"
     )
       throw error;
-    return new Date().toLocaleTimeString([], {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+    return { sentAt: Date.now(), codeStatus: "active" as const };
   }
 
   let connection = connect();
@@ -743,7 +752,7 @@ export function createSession(
         const before = idOf(parse(oldValue));
         const next = parse(newValue) as { reason?: SignedOutReason } | null;
         if (before && before !== idOf(parse(newValue))) over.add(before);
-        if (next?.reason) endedBecause = next.reason;
+        if (next?.reason) endedBecause = heard(next.reason);
       }
       checkActivity();
     });
@@ -800,26 +809,22 @@ export function createSession(
   }
   void start();
 
-  async function signOut() {
+  /** Ends the session, and shows `done` only once the server has confirmed it. */
+  async function leave(done: AuthFlowState) {
     // Whatever this browser is signed in with, also if another tab replaced it.
     const unfinished = parse(own.getItem(KEY));
     const session = inShared() ?? unfinished;
     shownId = idOf(session) ?? shownId;
     forget("user_signed_out");
     if (idOf(session) !== idOf(unfinished)) endUnused(unfinished);
-    if (!session) return;
-    const end = ending(session);
-    unconfirmed = end;
+    if (!session) return emit({ flow: done });
+    const confirm = ending(session);
+    unconfirmed = confirm;
     await run("signing_out", async () => {
       try {
-        const confirmed = await end();
-        if (unconfirmed === end) unconfirmed = null;
-        return confirmed
-          ? {}
-          : {
-              statusMessage:
-                "You have signed out. The server had already ended this session.",
-            };
+        await confirm();
+        if (unconfirmed === confirm) unconfirmed = null;
+        return { flow: done };
       } catch {
         throw new SessionProblem(
           "You are signed out in this browser, but the server did not confirm that the session ended. Retry before you leave this page.",
@@ -828,13 +833,21 @@ export function createSession(
     });
   }
 
+  const signOut = () => leave(signedOut("user_signed_out"));
+  const end = () => leave(signedOut());
+
   /**
    * Signs in with a passkey. Supabase opens the session, and our API checks the same
    * answer of the device again before any tab may use it.
    */
   async function usePasskey() {
+    // This takes the place of the button that would try a failed sign-out again.
+    if (unconfirmed) keepTrying(unconfirmed);
+    unconfirmed = null;
     await run("using_passkey", async () => {
       const mine = generation;
+      const asking = new AbortController();
+      stopAsking = () => asking.abort();
       const { passkey } = apart();
       const captchaToken = await provePerson();
       // The person may have begun with an email instead.
@@ -842,7 +855,7 @@ export function createSession(
       const { challenge_id: challengeId, options } = unwrap(
         await passkey.startAuthentication({ options: { captchaToken } }),
       );
-      const credential = await askForPasskey(options);
+      const credential = await askForPasskey(options, asking.signal);
       if (mine !== generation) return {};
       const unknown = {
         error: {
@@ -891,6 +904,18 @@ export function createSession(
     signOut,
     usePasskey,
 
+    /** For a prompt that is gone or hidden. An answer that still comes opens nothing. */
+    cancelPasskey() {
+      if (snapshot.pendingAction !== "using_passkey") return;
+      generation += 1;
+      stopAsking();
+      emit({
+        pendingAction: null,
+        error: { ...CANCELED },
+        statusMessage: null,
+      });
+    },
+
     /** Whether a passkey can't be added before the person has signed in again. */
     hasJustSetUp: () => hasJustSetUp(inShared()),
 
@@ -925,7 +950,7 @@ export function createSession(
         flow: {
           step: "verification_required",
           email,
-          sentAtLabel: await sendCode(auth, email),
+          ...(await sendCode(auth, email)),
           resendCount: 0,
         },
       }));
@@ -937,7 +962,7 @@ export function createSession(
       await run("resending_verification", async (auth) => ({
         flow: {
           ...flow,
-          sentAtLabel: await sendCode(auth, flow.email),
+          ...(await sendCode(auth, flow.email)),
           resendCount: flow.resendCount + 1,
         },
       }));
@@ -946,25 +971,38 @@ export function createSession(
     async verifyEmail(token: string) {
       const { flow } = snapshot;
       if (flow?.step !== "verification_required") return;
-      const { email } = flow;
+      const { email, sentAt } = flow;
+      emit({ flow: { ...flow, codeStatus: "active" } });
       await run("confirming_verification", async (auth) => {
         // The code works once. Trying again continues from the session it opened.
-        if (!emailVerified)
-          unwrap(await auth.verifyOtp({ email, token, type: "email" }));
+        if (!emailVerified) {
+          const { error } = await auth.verifyOtp({
+            email,
+            token,
+            type: "email",
+          });
+          if (error?.code === "otp_expired") {
+            const old = Date.now() - sentAt >= EMAIL_CODE_LASTS_MS;
+            return {
+              flow: { ...flow, codeStatus: old ? "expired" : "invalid" },
+            };
+          }
+          if (error) throw error;
+        }
         // The person may have gone back meanwhile, and asked for another code.
         if (auth === connection.client) emailVerified = true;
         return resume(auth);
       });
     },
 
-    async verifyMfa({ code }: AuthMfaInput) {
+    async verifyMfa(code: string) {
       const { flow } = snapshot;
       if (flow?.step !== "mfa_challenge") return;
-      emit({ flow: { ...flow, challengeStatus: "active" } });
+      emit({ flow: { ...flow, codeStatus: "active" } });
       await run("verifying_mfa", async (auth) => {
         const { totp } = unwrap(await auth.mfa.listFactors());
         if (await matches(auth, code, totp)) return resume(auth);
-        return { flow: { ...flow, challengeStatus: "invalid" } };
+        return { flow: { ...flow, codeStatus: "invalid" } };
       });
     },
 
@@ -1160,8 +1198,18 @@ export function createSession(
         }),
     },
 
+    /** Ends the session without a word, for a page that says something else. */
+    end,
+
     /** After the email step there is a session, so leaving must end it. */
-    back: () => (stored() ? signOut() : forget()),
+    back: () => (stored() ? end() : forget()),
+
+    /** For leaving the page that said it. Coming back is a visit like any other. */
+    forgetSignOut() {
+      const { flow } = snapshot;
+      if (flow?.step === "signed_out" && flow.reason === "user_signed_out")
+        emit({ flow: signedOut() });
+    },
 
     retry: async () => retryAction?.(),
 

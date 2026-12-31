@@ -1,6 +1,6 @@
 "use client";
 
-import { Shapes } from "lucide-react";
+import { Tags } from "lucide-react";
 import { useState } from "react";
 import { CategoryIcon } from "../../components/category";
 import { Retry, useAnswer, useRequest } from "../../components/report";
@@ -9,10 +9,6 @@ import {
   effectName,
 } from "../../components/transactions/category-fields";
 import { countTransactions } from "../../components/transactions/transactions.format";
-import {
-  ICON_CLASS,
-  TILE_CLASS,
-} from "../../components/transactions/transactions.styles";
 import type { NewCategory } from "../../components/transactions/transactions.types";
 import type { Session } from "../../session/session";
 import { useFirstLoad } from "../../session/use-first-load";
@@ -20,7 +16,8 @@ import { withOwn } from "../transactions/filters";
 import { CategoryRules } from "./category-rules";
 import { EditableRow, useSaves } from "./editable-row";
 import { type OwnCategory, ownCategoryUse } from "./own-categories";
-import { ruleSource } from "./rules";
+import { type Rule, ruleSource } from "./rules";
+import { Section } from "./section";
 
 const NAME = "Your own categories";
 
@@ -113,19 +110,13 @@ function OwnCategories({
   // They are made where a category is chosen, so there is nothing to say without any.
   if (!own?.length && own !== null && !started) return null;
   return (
-    <section
-      aria-labelledby="own-categories-heading"
-      className={`${TILE_CLASS} mb-4 wrap-anywhere text-ink`}
-    >
-      <span aria-hidden="true" className={ICON_CLASS}>
-        <Shapes size={20} />
-      </span>
-      <h2
+    <section aria-labelledby="own-categories-heading" className="mb-8">
+      <h3
         id="own-categories-heading"
-        className="mt-4 mb-4 text-2xl font-bold tracking-tight"
+        className="mb-4 text-lg font-bold tracking-tight"
       >
         {NAME}
-      </h2>
+      </h3>
       {status}
       {own === null ? (
         <Retry name={NAME} retry={reload} />
@@ -151,6 +142,25 @@ function OwnCategories({
   );
 }
 
+const counted = (count: number, name: string, names: string) =>
+  count ? `${count} ${count === 1 ? name : names}` : null;
+
+/** How many there are, once both lists are known. */
+function summary(
+  own: OwnCategory[] | null | undefined,
+  rules: Rule[] | null | undefined,
+) {
+  if (!own || !rules) return "Your own categories and automatic rules";
+  return (
+    [
+      counted(own.length, "custom category", "custom categories"),
+      counted(rules.length, "automatic rule", "automatic rules"),
+    ]
+      .filter(Boolean)
+      .join(" · ") || "None yet"
+  );
+}
+
 function Loaded({
   own: ownSource,
   rules: rulesSource,
@@ -167,15 +177,20 @@ function Loaded({
     rulesRequest.retry();
   }
   return (
-    <>
+    <Section
+      id="categories"
+      title="Categories & rules"
+      note={summary(own, rules)}
+      icon={<Tags size={20} />}
+    >
+      <OwnCategories source={ownSource} own={own} reload={reload} />
       <CategoryRules
         source={rulesSource}
         rules={own === undefined ? undefined : rules}
         categories={withOwn(own ?? [])}
         reload={reload}
       />
-      <OwnCategories source={ownSource} own={own} reload={reload} />
-    </>
+    </Section>
   );
 }
 

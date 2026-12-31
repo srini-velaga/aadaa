@@ -72,8 +72,6 @@ describe("rows that can be changed in the list", () => {
         onOpen={() => {}}
         onLoadMore={() => {}}
         onRetry={() => {}}
-        onRemoveFilter={() => {}}
-        onClearFilters={() => {}}
         onChangeCategory={() => {}}
         selection={
           selected && { ids: new Set(selected), full, onToggle: () => {} }

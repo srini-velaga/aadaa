@@ -101,6 +101,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
             has=page.locator(f'[data-transaction-id="{checking[0].id}"]')
         )
         expect(row).to_contain_text(name)
+        page.get_by_role("button", name="Filters", exact=True).click()
         page.get_by_label("Account", exact=True).select_option(label=name)
         expect(page).to_have_url(route + f"?account_id={checking[0].account_id}")
         expect(rows).to_have_count(len(checking[:50]))
@@ -154,8 +155,8 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
             and not r.pending
         )
         totals = page.get_by_label("Totals of all matches")
-        spent = f"Spent${groceries:,.2f}Income$0.00Net-${groceries:,.2f}"
-        expect(totals).to_have_text(spent)
+        spent = f"${groceries:,.2f} spent"
+        expect(totals).to_contain_text(spent)
         page.set_viewport_size({"width": 360, "height": 780})
         page.evaluate("scrollTo(0, 0)")
         expect(first).to_be_in_viewport(ratio=1)
@@ -164,7 +165,7 @@ def test_browser_transactions(demo: Engine) -> None:  # noqa: F811
         expect(rows).to_have_count(len(first_page))
         expect(totals).to_have_count(0)
         page.go_back()
-        expect(totals).to_have_text(spent)
+        expect(totals).to_contain_text(spent)
 
         link = route + "?status=pending&search=cafe"
         page.goto(link)

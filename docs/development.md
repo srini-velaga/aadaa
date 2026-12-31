@@ -59,8 +59,7 @@ separate terminals, start with `make db-up` and run each app individually. Use
 which also works from outside Cloud Run. `GET /readyz`, or `/ready` on Cloud Run, runs
 `SELECT 1` with a two-second timeout and returns 503 on database failure. It asks the
 database at most every five seconds, and never without `POSTGRES_PASSWORD`. Both are
-operational checks outside the /v1 business API. **Check API** in the web app's
-Settings requests /health from the Next.js server, so it checks process health only.
+operational checks outside the /v1 business API. The web app doesn't show them.
 
 ### Settings
 

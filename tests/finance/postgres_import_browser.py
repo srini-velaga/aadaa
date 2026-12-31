@@ -130,6 +130,7 @@ def test_browser_import_and_undo(
         rows = page.locator("[data-transaction-id]")
         expect(rows).to_have_count(1)
         expect(main.get_by_role("row").filter(has=rows)).to_contain_text("-$75.00")
+        main.get_by_role("button", name="More", exact=True).click()
         main.get_by_role("link", name="Import transactions").click()
         expect(page).to_have_url(url + "/transactions/import")
         expect(heading(page, "Import transactions")).to_be_visible()
@@ -701,9 +702,9 @@ def test_browser_import_problems(
         assert imported(admin) == 5010
 
         # Someone else sees none of it.
-        page.goto(url + "/sign-in")
-        page.get_by_role("button", name="Sign out").click()
-        page.get_by_role("button", name="Confirm sign out").click()
+        page.get_by_role("button", name="Profile").click()
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        page.get_by_text("You’re signed out.").wait_for()
         page.goto(url + "/transactions/import")
         expect(main.get_by_label("Email address")).to_be_visible()
         expect(file).to_have_count(0)

@@ -94,6 +94,13 @@ class Device:
             {"authenticatorId": self.id, "isUserVerified": person},
         )
 
+    def waits(self, waiting: bool) -> None:
+        """Whether its window stays open until someone touches it."""
+        self.cdp.send(
+            "WebAuthn.setAutomaticPresenceSimulation",
+            {"authenticatorId": self.id, "enabled": not waiting},
+        )
+
     def passkeys(self) -> int:
         kept = self.cdp.send("WebAuthn.getCredentials", {"authenticatorId": self.id})
         return len(kept["credentials"])
@@ -136,27 +143,28 @@ def test_passkeys(
             return check_private.one_time_code(person.setup_key)
 
         def sign_in_with_codes() -> None:
+            page.get_by_role("button", name="Continue with email").click()
             page.get_by_label("Email address").fill(EMAIL)
             page.get_by_role("button", name="Email me a code").click()
             link = {"type": "magiclink", "email": EMAIL}
             code = env.administer("POST", "generate_link", link)["email_otp"]
-            page.get_by_label("Code from the email").fill(code)
+            page.get_by_label("Email code").fill(code)
             page.get_by_role("button", name="Continue", exact=True).click()
-            page.get_by_label("6-digit authenticator code").fill(app_code())
-            page.get_by_role("button", name="Verify code").click()
+            page.get_by_label("Authenticator code").fill(app_code())
+            page.get_by_role("button", name="Sign in", exact=True).click()
 
         def sign_out() -> None:
-            page.goto(f"{SITE}/sign-in")
+            page.get_by_role("button", name="Profile").click()
             page.get_by_role("button", name="Sign out", exact=True).click()
-            sure = page.get_by_role("alertdialog")
-            sure.get_by_role("button", name="Sign out").click()
-            page.wait_for_url(re.compile(r"/$"))
+            page.get_by_text("You’re signed out.").wait_for()
             assert session() is None
-            page.goto(f"{SITE}/sign-in")
 
         alert = page.locator("main [role=alert]")
         passkeys = page.get_by_role("region", name="Passkeys")
         with_passkey = page.get_by_role("button", name="Sign in with a passkey")
+        again = page.get_by_role("button", name="Try passkey again")
+        canceled = "Passkey sign-in was canceled."
+        methods = f"{SITE}/settings#sign-in-methods"
         code = passkeys.get_by_label("Code from your authenticator app")
         offer = page.get_by_role("region", name="Skip the codes next time")
 
@@ -165,12 +173,15 @@ def test_passkeys(
         expect(with_passkey).to_be_visible()
         assert_fits(page, "sign-in")
         with_passkey.click()
-        expect(alert).to_be_visible()
-        expect(with_passkey).to_be_enabled()
+        expect(alert).to_have_text(canceled)
+        expect(again).to_be_enabled()
         sign_in_with_codes()
         page.wait_for_url(f"{SITE}/overview")
         expect(page.get_by_role("main")).to_contain_text(ACCOUNT)
         expect(offer).to_be_visible()
+        # It opens the section, also for someone who is on that page already.
+        page.goto(f"{SITE}/settings")
+        expect(page.get_by_role("radio", name="System")).to_be_visible()
         offer.get_by_role("link", name="Set up a passkey").click()
 
         # A device that does not recognize the person makes none.
@@ -196,10 +207,20 @@ def test_passkeys(
         sign_out()
         device.recognizes(False)
         with_passkey.click()
-        expect(alert).to_be_visible()
+        expect(alert).to_have_text(canceled)
         assert session() is None
         device.recognizes(True)
-        with_passkey.click()
+        # A window that nobody answers can be left from the page too.
+        device.waits(True)
+        again.click()
+        expect(page.get_by_role("heading", name="Use your passkey")).to_be_focused()
+        page.wait_for_timeout(500)
+        page.get_by_role("button", name="Cancel", exact=True).click()
+        expect(alert).to_have_text(canceled)
+        expect(alert).to_be_focused()
+        assert session() is None
+        device.waits(False)
+        again.click()
         page.wait_for_url(f"{SITE}/overview")
         expect(page.get_by_role("main")).to_contain_text(ACCOUNT)
         expect(offer).to_have_count(0)
@@ -222,7 +243,7 @@ def test_passkeys(
         page.reload()
         sign_in_with_codes()
         page.wait_for_url(f"{SITE}/overview")
-        page.goto(f"{SITE}/sign-in")
+        page.goto(methods)
         expect(passkeys.get_by_text("Not finished")).to_be_visible()
         remove = passkeys.get_by_role("button", name=re.compile("^Remove"))
         remove.click()
@@ -239,7 +260,7 @@ def test_passkeys(
         assert session() is None
         sign_in_with_codes()
         page.wait_for_url(f"{SITE}/overview")
-        page.goto(f"{SITE}/sign-in")
+        page.goto(methods)
 
         # Removing one ends the session that it opened.
         passkeys.get_by_role("button", name="Set up a passkey").click()
@@ -249,10 +270,10 @@ def test_passkeys(
         sign_out()
         with_passkey.click()
         page.wait_for_url(f"{SITE}/overview")
-        page.goto(f"{SITE}/sign-in")
+        page.goto(methods)
         remove.click()
         code.fill(app_code())
         remove.click()
-        expect(page.get_by_label("Email address")).to_be_visible()
+        expect(with_passkey).to_be_visible()
         assert stored() == 0
         assert not errors
