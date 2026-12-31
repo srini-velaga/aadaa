@@ -2310,7 +2310,7 @@ export interface components {
             lowest: components["schemas"]["ClosingBalance"] | null;
             /**
              * Movements
-             * @description What is expected, soonest first. A day has no order within it.
+             * @description What is expected, soonest first, also without a recent balance. A day has no order within it.
              */
             movements: components["schemas"]["ExpectedMovement"][];
             /**
@@ -5582,6 +5582,8 @@ export interface components {
              * @constant
              */
             currency: "USD";
+            /** @description What the confirmed paydays bring in the next calendar month, as the monthly plan counts them. Paused and stopped ones bring nothing. */
+            next_month: components["schemas"]["PayNextMonth"];
             /**
              * Paydays
              * @description Those that the owner confirmed, the next one first. Nothing here is in any total of the cash flow.
@@ -5642,6 +5644,30 @@ export interface components {
             rhythm: components["schemas"]["PayRhythm"];
             /** Varies */
             varies: boolean;
+        };
+        /** PayNextMonth */
+        PayNextMonth: {
+            /**
+             * About
+             * @description One of them is another amount each time.
+             */
+            about: boolean;
+            /**
+             * Amount
+             * @description Zero when nothing is expected in it.
+             */
+            amount: string;
+            /**
+             * Days
+             * @description Each expected payday, soonest first.
+             */
+            days: string[];
+            /**
+             * Month
+             * Format: date
+             * @description The first day of the next calendar month.
+             */
+            month: string;
         };
         /**
          * PayRhythm
@@ -6313,13 +6339,19 @@ export interface components {
             payments: components["schemas"]["RecurringItem"][];
             /**
              * Upcoming
-             * @description What is expected until the end of next month, soonest first. A weekly payment is in it several times. Nothing here is in any total of the cash flow.
+             * @description What is expected until the end of next month, or for 30 days if that is later, soonest first. A weekly payment is in it several times. Nothing here is in any total of the cash flow.
              */
             upcoming: components["schemas"]["ExpectedPayment"][];
             /**
+             * Upcoming From
+             * Format: date
+             * @description What was due before this day is late. It is today in the zone of the projected balances, and the last day of the demo.
+             */
+            upcoming_from: string;
+            /**
              * Upcoming Until
              * Format: date
-             * @description First day after next month.
+             * @description First day after these.
              */
             upcoming_until: string;
         };

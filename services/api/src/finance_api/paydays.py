@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException
 from financial_core.accounts import Money
 from financial_core.ledger import Transaction
+from financial_core.monthly_plan import month_after
 from financial_core.paydays import (
     Calendar,
     ExpectedPay,
@@ -214,6 +215,13 @@ class PaydaySuggestion(BaseModel):
     )
 
 
+class PayNextMonth(BaseModel):
+    month: date = Field(description="The first day of the next calendar month.")
+    amount: str = Field(description="Zero when nothing is expected in it.")
+    about: bool = Field(description="One of them is another amount each time.")
+    days: list[date] = Field(description="Each expected payday, soonest first.")
+
+
 class Paydays(BaseModel):
     as_of: datetime = Field(description="When these were worked out.")
     currency: Literal["USD"] = "USD"
@@ -221,6 +229,12 @@ class Paydays(BaseModel):
         description=(
             "Those that the owner confirmed, the next one first. Nothing here is in "
             "any total of the cash flow."
+        )
+    )
+    next_month: PayNextMonth = Field(
+        description=(
+            "What the confirmed paydays bring in the next calendar month, as the "
+            "monthly plan counts them. Paused and stopped ones bring nothing."
         )
     )
     suggestions: list[PaydaySuggestion] = Field(
@@ -335,10 +349,24 @@ def _suggestion(pay: SuggestedPay) -> PaydaySuggestion:
     )
 
 
+def _next_month(income: Income) -> PayNextMonth:
+    # The same month that the estimate is about.
+    month = month_after(datetime.now(UTC).date())
+    pay = income.due(month, month_after(month))
+    total = sum((each.expected for _, each in pay), Money(Decimal(0), "USD"))
+    return PayNextMonth(
+        month=month,
+        amount=_amount(total),
+        about=any(each.payday.varies for _, each in pay),
+        days=[day for day, _ in pay],
+    )
+
+
 def _answer(income: Income) -> Paydays:
     return Paydays(
         as_of=datetime.now(UTC),
         paydays=[_item(pay) for pay in income.paydays],
+        next_month=_next_month(income),
         suggestions=[_suggestion(pay) for pay in income.suggested],
         sources=[_row(row) for row in income.sources[:MAX_SOURCES]],
     )

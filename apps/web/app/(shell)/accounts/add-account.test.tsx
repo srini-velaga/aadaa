@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { syntheticPinecrestChecking } from "../../components/manual-accounts/manual-accounts.fixtures";
-import { AddByHand, AddChoice } from "./add-account";
+import { AddChoice } from "../../components/accounts/add-choice";
+import { AddByHand } from "./add-account";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 

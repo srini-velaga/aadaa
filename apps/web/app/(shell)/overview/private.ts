@@ -13,7 +13,6 @@ import {
 } from "../transactions/private";
 import { EMPTY_TRANSACTION_FILTERS } from "../../components/transactions/transactions.filters";
 import { watchSource } from "../trends/watches";
-import { together } from "../../components/overview/payments";
 import { cashAheadSource } from "../trends/cash-ahead";
 import { goalSource } from "../trends/goals";
 import { monthlyPlanSource } from "../trends/monthly-plan";
@@ -114,12 +113,10 @@ export function privateSource(session: Session): OverviewSource {
         }),
       ),
     loadAhead: () =>
-      together(
-        readPrivate(session, (api, options) =>
-          api.GET("/v1/looking-ahead", options),
-        ),
-        loadRecurring(session),
+      readPrivate(session, (api, options) =>
+        api.GET("/v1/looking-ahead", options),
       ),
+    loadRecurring: () => loadRecurring(session),
   };
 }
 

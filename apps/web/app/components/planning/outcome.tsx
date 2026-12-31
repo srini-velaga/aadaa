@@ -3,6 +3,26 @@ import type { useChanges } from "./use-changes";
 
 export const actionClass = linkClass + " min-h-11 text-sm font-medium";
 
+/** Says it beside figures that could not be read again. Only one of them announces it. */
+export function OutOfDate<List>({
+  button,
+  retry,
+  announce = false,
+}: Pick<ReturnType<typeof useChanges<List>>, "button" | "retry"> & {
+  announce?: boolean;
+}) {
+  return (
+    <p className="mt-3 flex min-h-11 flex-wrap items-center gap-x-3 text-sm">
+      <span role={announce ? "alert" : undefined}>
+        This may be out of date.
+      </span>
+      <button className={actionClass} {...button(() => void retry())}>
+        Try again
+      </button>
+    </p>
+  );
+}
+
 /** What the last change did, with a way back, or why it failed. */
 export function Outcome<List>({
   failed,
@@ -25,14 +45,7 @@ export function Outcome<List>({
           {failed}
         </p>
       )}
-      {old && (
-        <p className="mt-3 flex min-h-11 flex-wrap items-center gap-x-3 text-sm">
-          <span role="alert">This may be out of date.</span>
-          <button className={actionClass} {...button(() => void retry())}>
-            Try again
-          </button>
-        </p>
-      )}
+      {old && <OutOfDate button={button} retry={retry} announce />}
       {changed && (
         <p className="mt-3 flex min-h-11 flex-wrap items-center gap-x-3 text-sm">
           <span role="status" tabIndex={-1} data-focus="done">

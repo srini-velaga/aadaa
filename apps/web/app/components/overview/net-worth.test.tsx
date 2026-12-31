@@ -403,3 +403,19 @@ it("keeps the same two birds beside the sun without a gap or a drawable history"
     );
   }
 });
+
+it("dates a balance that was typed in by itself", () => {
+  const typed = (oldest_balance: string) =>
+    renderToStaticMarkup(
+      <NetWorth
+        report={{ ...report, history: [], oldest_balance, day: "2026-02-01" }}
+        only={{ kind: "cash", source: "manual" }}
+      />,
+    );
+  expect(typed("2026-02-01")).toContain("Updated by hand · Today");
+  // The report can move on without it, such as when another account is put away.
+  const older = typed("2025-12-03");
+  expect(older).toContain("Cash balance");
+  expect(older).toMatch(/Updated by hand · As of <time[^>]*>Dec 3, 2025/);
+  expect(older).not.toMatch(/Today|Oldest/);
+});

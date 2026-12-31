@@ -1,5 +1,4 @@
 "use server";
-import { together } from "./components/overview/payments";
 
 import type { components } from "@finance/api-client";
 
@@ -80,8 +79,5 @@ export async function loadAheadMonth(month: string) {
   );
 }
 export async function loadAhead() {
-  return together(
-    read((api, options) => api.GET("/v1/demo/looking-ahead", options)),
-    loadRecurring(),
-  );
+  return read((api, options) => api.GET("/v1/demo/looking-ahead", options));
 }

@@ -231,9 +231,10 @@ def test_trends(demo: Engine) -> None:  # noqa: F811
             expect(shown).to_have_value("2025-11")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             main.get_by_role("button", name="Forecast").click()
-            expect(
-                main.get_by_text(re.compile("Likely costs in .* [0-9]{4}"))
-            ).to_be_visible()
+            estimate = main.get_by_role(
+                "heading", name=re.compile("^Estimated .* costs")
+            )
+            expect(estimate).to_be_visible()
             expect(main.get_by_role("group", name="Period")).to_have_count(0)
             # Net worth is on Overview alone.
             expect(
@@ -414,7 +415,7 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(ahead.get_by_role("link", name="All recurring")).to_have_attribute(
             "href", "/overview/recurring"
         )
-        expect(ahead.locator(".figure")).to_have_text("$2,319")
+        expect(ahead.locator(".figure").first).to_have_text("$2,319")
         expect(ahead.get_by_role("listitem").first).to_contain_text("Cedar Apartments")
         # What the other part is made of, down to the purchases of one month.
         ahead.get_by_role("button", name=re.compile("^Other spending")).click()
@@ -426,15 +427,8 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
         expect(other.locator("details[open] > div > ul").nth(1)).to_be_visible()
         other.get_by_role("button", name="Close").click()
         expect(other).to_have_count(0)
-        saved = ahead.get_by_role("button", name=re.compile(r"Saved in November"))
-        saved.press("Enter")
-        dialog = page.get_by_role("dialog", name="Cash flow")
-        expect(dialog).to_contain_text("November 2025")
-        expect(dialog.get_by_role("button", name="Flow", exact=True)).to_have_attribute(
-            "aria-pressed", "true"
-        )
-        page.keyboard.press("Escape")
-        expect(saved).to_be_focused()
+        # What was saved last month is in the recap of Cash flow.
+        expect(ahead).not_to_contain_text("Saved in")
         with demo.begin() as conn:
             conn.exec_driver_sql(
                 "REVOKE SELECT ON transactions FROM finance_demo_reader"

@@ -251,7 +251,7 @@ def test_browser_private_reports(
         # A new owner gets a first step, and nothing of the owner before.
         sign_in(page, second)
         page.goto(url + "/overview")
-        step = main.get_by_role("button", name="Add account")
+        step = main.get_by_role("button", name="Enter by hand")
         expect(step).to_be_visible()
         expect(main.get_by_role("group", name="Period")).to_have_count(0)
         expect(flow).to_have_count(0)
@@ -592,12 +592,14 @@ def test_browser_follows_a_period(
         path = "**/api/private/v1/looking-ahead*"
         page.route(path, lambda route: route.fulfill(status=503))
         main.get_by_role("button", name="Forecast", exact=True).click()
-        retry = main.get_by_role("button", name="Try again: Forecast", exact=True)
+        retry = main.get_by_role("button", name="Try again: Estimate", exact=True)
         expect(retry).to_be_visible()
         page.unroute(path)
         with page.expect_request(path):
             retry.click()
-        expect(main.get_by_text(re.compile("^Likely costs in"))).to_be_visible()
+        expect(
+            main.get_by_role("heading", name=re.compile("^Estimated .* costs"))
+        ).to_be_visible()
         browser.close()
 
 
@@ -992,7 +994,8 @@ def test_private_recurring(
         page.goto(url + "/trends")
         page.get_by_role("button", name="Forecast", exact=True).click()
         tile = page.get_by_role("region", name="Forecast", exact=True)
-        tile.get_by_role("link", name=re.compile("Streamly")).click()
+        tile.get_by_role("button", name=re.compile("Streamly")).first.click()
+        tile.get_by_role("link", name="Open Streamly").click()
         expect(page).to_have_url(url + "/overview/recurring")
         row = page.get_by_role("button", name=re.compile("^Streamly"))
         expect(row).to_be_focused()

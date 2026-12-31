@@ -99,6 +99,8 @@ def test_a_payday_is_suggested_confirmed_changed_and_removed(
     total = call(1, "GET", "/v1/cash-flow")["total"]
     found = call(1, "GET", PAYDAYS)
     assert found["paydays"] == [] and found["sources"] == []
+    # A suggestion is no expected pay.
+    assert found["next_month"]["amount"] == "0" and not found["next_month"]["days"]
     [suggestion] = found["suggestions"]
     assert [row["id"] for row in suggestion["deposits"]] == [
         str(row) for row in reversed(rows)
@@ -126,6 +128,12 @@ def test_a_payday_is_suggested_confirmed_changed_and_removed(
         assert payday["state"] == "expected"
         assert (payday["next_on"], payday["expected"]) == (soon(7), "1500.00")
         assert payday["picked"] == sorted(map(str, rows))
+    month = answer["next_month"]
+    assert month["month"] == f"{month_shift(now(), 1).replace(day=1)}"
+    expected = [soon(7 + 14 * n) for n in range(5)]
+    assert month["days"] == [day for day in expected if day[:7] == month["month"][:7]]
+    assert Decimal(month["amount"]) == 1500 * len(month["days"])
+    assert not month["about"]
     after = everything(admin)
     assert len(after.pop("paydays")) == 1
     assert len(after.pop("payday_deposits")) == 3

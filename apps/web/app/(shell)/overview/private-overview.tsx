@@ -27,6 +27,12 @@ const SignedInAccounts = lazy(() =>
 );
 
 function NotLoaded() {
+  const { setBanks } = useAccountsSheet()!;
+  // Overview must not go on waiting for the banks.
+  useEffect(
+    () => setBanks({ list: null, refusal: null, expected: false }),
+    [setBanks],
+  );
   return <Retry name="Accounts" retry={() => window.location.reload()} />;
 }
 

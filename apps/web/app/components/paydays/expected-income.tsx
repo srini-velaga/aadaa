@@ -3,6 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { localToday } from "../bills/draft";
 import { useAnswers } from "../cash-flow-view/requests";
 import { dayLabel } from "../cash-flow-view/model";
@@ -40,38 +41,48 @@ import {
 import { PaydayForm } from "./payday-form";
 
 const action = linkClass + " min-h-11 text-sm font-medium";
-const NAME = "Expected income";
+const NAME = "Paydays";
 const ANY_DAY = { dateFrom: "", dateTo: "" };
 const payer = (name: string) => name || "Unknown source";
 const about = ({ varies, expected }: Pick<Payday, "varies" | "expected">) =>
   (varies ? "about " : "") + money(expected);
 
-/** Loads by itself, so that a forecast never waits for it. */
+/** Loads by itself, so that a forecast never waits for it. Suggestions are apart. */
 export function ExpectedIncome({
   source,
   accounts,
   onOpen,
   onChange,
+  onList,
+  confirmed,
 }: {
   source: PaydaySource;
   accounts: AccountNames;
   onOpen?: OpenTransactions;
   /** Something was changed that other figures may use. */
   onChange?: () => void;
+  /** All that is known now. */
+  onList?: (list: Paydays) => void;
+  /** Where the confirmed ones go. */
+  confirmed: HTMLElement | null;
 }) {
   const { answer, retry } = useAnswers(NAME, source.load);
   if (answer === "none") return null;
   if (!answer)
     return (
-      <Tile name={NAME}>
-        {answer === undefined ? (
-          <p role="status" className="min-h-24 text-sm leading-6 text-muted">
-            Loading expected income…
-          </p>
-        ) : (
-          <Retry name={NAME} retry={retry} />
-        )}
-      </Tile>
+      confirmed &&
+      createPortal(
+        <Tile name={NAME}>
+          {answer === undefined ? (
+            <p role="status" className="min-h-24 text-sm leading-6 text-muted">
+              Loading paydays…
+            </p>
+          ) : (
+            <Retry name={NAME} retry={retry} />
+          )}
+        </Tile>,
+        confirmed,
+      )
     );
   return (
     <Income
@@ -80,6 +91,8 @@ export function ExpectedIncome({
       accounts={accounts}
       onOpen={onOpen}
       onChange={onChange}
+      onList={onList}
+      place={confirmed}
     />
   );
 }
@@ -123,14 +136,19 @@ function Income({
   accounts,
   onOpen,
   onChange,
+  onList,
+  place,
 }: {
   initial: Paydays;
   source: PaydaySource;
   accounts: AccountNames;
   onOpen?: OpenTransactions;
   onChange?: () => void;
+  onList?: (list: Paydays) => void;
+  place: HTMLElement | null;
 }) {
   const [list, setList] = useState(initial);
+  useEffect(() => onList?.(list), [list, onList]);
   useEffect(() => {
     if (list !== initial) onChange?.();
   }, [list, initial, onChange]);
@@ -140,9 +158,12 @@ function Income({
   const [busy, wait] = useState(false);
   const [failed, fail] = useState<string>();
   const [changed, setChanged] = useState<Changed>();
+  // What a change led to is said where the change was made.
+  const [suggested, atSuggestion] = useState(false);
   // What gets the focus once it is there. What had it can be gone by then.
   const focus = useRef<string>(undefined);
   const tile = useRef<HTMLDivElement>(null);
+  const suggestionTile = useRef<HTMLDivElement>(null);
   const unsure = useRef(false);
   const shown = useRef<string>(undefined);
   useEffect(() => {
@@ -151,9 +172,11 @@ function Income({
   useEffect(() => {
     const key = focus.current;
     if (!key) return;
-    const target = tile.current?.querySelector<HTMLElement>(
-      `[data-focus="${key}"]`,
-    );
+    const target = [suggestionTile, tile]
+      .map(({ current }) =>
+        current?.querySelector<HTMLElement>(`[data-focus="${key}"]`),
+      )
+      .find(Boolean);
     if (!target) return;
     focus.current = undefined;
     target.focus();
@@ -201,7 +224,12 @@ function Income({
     edit(undefined);
     if (unsure.current) void readAgain();
   }
-  async function change(request: Promise<PaydayResult>, next: Changed) {
+  async function change(
+    request: Promise<PaydayResult>,
+    next: Changed,
+    here = suggested,
+  ) {
+    atSuggestion(here);
     wait(true);
     fail(undefined);
     const answer = await request;
@@ -224,10 +252,11 @@ function Income({
     payday: Parameters<typeof source.save>[0]["payday"],
     done: string,
   ) =>
-    void change(put(p.id, payday), {
-      done,
-      undo: (now) => undoPayday(source, p, now),
-    });
+    void change(
+      put(p.id, payday),
+      { done, undo: (now) => undoPayday(source, p, now) },
+      false,
+    );
 
   const form = (key: string) =>
     editing?.key === key && (
@@ -242,6 +271,7 @@ function Income({
             else if (shown.current === key) unsure.current = true;
             else {
               // The form was closed while it was saved.
+              atSuggestion(!!editing.suggestion);
               fail(answer.error);
               void readAgain();
             }
@@ -250,7 +280,8 @@ function Income({
         }}
         account={account}
         onSaved={(next, id) => {
-          const { before } = editing;
+          const { before, suggestion: from } = editing;
+          atSuggestion(!!from);
           const saved = next.paydays.find((p) => p.id === id);
           fail(undefined);
           take(next);
@@ -336,10 +367,14 @@ function Income({
                     className={PRIMARY_BUTTON_CLASS}
                     {...button(() => {
                       const id = crypto.randomUUID();
-                      void change(put(id, confirmed(s)), {
-                        done: `${name} is confirmed.`,
-                        undo: () => source.remove(id),
-                      });
+                      void change(
+                        put(id, confirmed(s)),
+                        {
+                          done: `${name} is confirmed.`,
+                          undo: () => source.remove(id),
+                        },
+                        true,
+                      );
                     })}
                   >
                     Confirm<span className="sr-only"> {name}</span>
@@ -359,10 +394,14 @@ function Income({
                 className={SECONDARY_BUTTON_CLASS}
                 {...button(() => {
                   const deposit = newest.id;
-                  void change(source.dismiss({ deposit, dismissed: true }), {
-                    done: `${name} is not suggested any more.`,
-                    undo: () => source.dismiss({ deposit, dismissed: false }),
-                  });
+                  void change(
+                    source.dismiss({ deposit, dismissed: true }),
+                    {
+                      done: `${name} is not suggested any more.`,
+                      undo: () => source.dismiss({ deposit, dismissed: false }),
+                    },
+                    true,
+                  );
                 })}
               >
                 Dismiss<span className="sr-only"> {name}</span>
@@ -441,10 +480,14 @@ function Income({
             className={action}
             {...button(
               () =>
-                void change(source.remove(p.id), {
-                  done: `${name} is removed.`,
-                  undo: (now) => undoPayday(source, p, now),
-                }),
+                void change(
+                  source.remove(p.id),
+                  {
+                    done: `${name} is removed.`,
+                    undo: (now) => undoPayday(source, p, now),
+                  },
+                  false,
+                ),
             )}
           >
             Remove
@@ -454,8 +497,38 @@ function Income({
     );
   }
 
+  const outcome = (failed || changed) && (
+    <>
+      {failed && (
+        <p role="alert" className="mt-3 text-sm font-semibold text-error">
+          {failed}
+        </p>
+      )}
+      {changed && (
+        <p className="mt-3 flex min-h-11 flex-wrap items-center gap-x-3 text-sm">
+          <span role="status" tabIndex={-1} data-focus="done">
+            {changed.done}
+          </span>
+          {/* A form would save what it was opened with, over the undo. */}
+          {changed.undo && !editing && (
+            <button
+              data-focus="undo"
+              className={action}
+              {...button(
+                () =>
+                  changed.undo &&
+                  void change(changed.undo(paydays), { done: "Undone." }),
+              )}
+            >
+              Undo
+            </button>
+          )}
+        </p>
+      )}
+    </>
+  );
   const chosen = editing?.deposit;
-  return (
+  const known = (
     <Tile name={NAME}>
       <div ref={tile} className="mt-3 wrap-anywhere">
         {paydays.length > 0 && (
@@ -504,11 +577,6 @@ function Income({
                 </li>
               );
             })}
-          </ul>
-        )}
-        {suggestions.length > 0 && (
-          <ul aria-label="Suggested paydays" className="mt-2 space-y-3">
-            {suggestions.map(suggestion)}
           </ul>
         )}
         {!paydays.length && !suggestions.length && (
@@ -582,33 +650,46 @@ function Income({
               )}
             </>
           ))}
-        {failed && (
-          <p role="alert" className="mt-3 text-sm font-semibold text-error">
-            {failed}
-          </p>
-        )}
-        {changed && (
-          <p className="mt-3 flex min-h-11 flex-wrap items-center gap-x-3 text-sm">
-            <span role="status" tabIndex={-1} data-focus="done">
-              {changed.done}
-            </span>
-            {/* A form would save what it was opened with, over the undo. */}
-            {changed.undo && !editing && (
-              <button
-                data-focus="undo"
-                className={action}
-                {...button(
-                  () =>
-                    changed.undo &&
-                    void change(changed.undo(paydays), { done: "Undone." }),
-                )}
-              >
-                Undo
-              </button>
-            )}
-          </p>
-        )}
+        {!suggested && outcome}
       </div>
     </Tile>
+  );
+  const several = suggestions.length > 1;
+  // A suggestion says it all until there is something else.
+  const more =
+    paydays.length > 0 ||
+    !suggestions.length ||
+    sources.length > 0 ||
+    chosen ||
+    (!suggested && outcome);
+  return (
+    <>
+      {suggestions.length > 0 ? (
+        <Tile
+          name={several ? "Are these your paydays?" : "Is this your payday?"}
+        >
+          <div ref={suggestionTile}>
+            <ul aria-label="Suggested paydays" className="mt-3 space-y-3">
+              {suggestions.map(suggestion)}
+            </ul>
+            <p className="mt-3 text-sm text-muted">
+              Excluded from projections until confirmed.
+            </p>
+            {suggested && outcome}
+          </div>
+        </Tile>
+      ) : (
+        suggested &&
+        outcome && (
+          <div
+            ref={suggestionTile}
+            className="rounded-[1.75rem] bg-white px-5 pt-2 pb-5 sm:px-7"
+          >
+            {outcome}
+          </div>
+        )
+      )}
+      {place && more && createPortal(known, place)}
+    </>
   );
 }

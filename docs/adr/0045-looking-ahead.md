@@ -58,6 +58,9 @@ account that is used in it or since began more than a week into it.
   `TRANSFER_IN`.
 - When both sides are in aadaa, the accounts decide and not the code.
 - A transfer that the owner [left out](0019-leaving-transactions-out.md) does not count.
+- **Where it shows.** Forecast looks ahead only, so since
+  [RKI-253](https://linear.app/rkive15/issue/RKI-253) it leaves this out. What a month kept is in
+  its [recap](0052-monthly-review.md).
 - **In cash** is the rest, so the two always add up to what was saved. Either can be below zero:
   cash, when more was moved than the month had left, and moved, when more came back than went.
 
