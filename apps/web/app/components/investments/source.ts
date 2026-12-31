@@ -42,8 +42,39 @@ export interface InvestmentsSource {
 }
 
 /** Who reported its value. What the owner typed in was reported by nobody else. */
-export function reporter(institution: string | null, source: string) {
+function reporter(institution: string | null, source: string) {
   return source === "manual" ? null : institution;
+}
+
+type Listed = Pick<
+  Schemas["Account"],
+  "id" | "name" | "institution_name" | "source" | "currency" | "balance"
+> & { mask?: string | null };
+
+/** Accounts can share a name, and then what differs tells them apart. */
+function nameAmong(row: Listed, all: readonly Listed[]) {
+  const same = all.filter(({ name }) => name === row.name);
+  if (same.length === 1) return row.name;
+  const from = ({ source, institution_name }: Listed) =>
+    source === "manual" ? "typed in" : institution_name;
+  const digits = ({ mask }: Listed) => mask && `ends in ${mask}`;
+  for (const detail of [from, digits]) {
+    const own = detail(row);
+    if (own && same.filter((one) => detail(one) === own).length === 1)
+      return `${row.name} (${own})`;
+  }
+  return `${row.name} (${same.indexOf(row) + 1} of ${same.length})`;
+}
+
+/** The accounts as the page lists them. */
+export function listed(all: readonly Listed[]) {
+  return all.map((row) => ({
+    id: row.id,
+    name: nameAmong(row, all),
+    institution: reporter(row.institution_name, row.source),
+    currency: row.currency,
+    balance: row.balance?.amount ?? null,
+  }));
 }
 
 /** What to open: the account that was asked for, the only one, or all of them. */

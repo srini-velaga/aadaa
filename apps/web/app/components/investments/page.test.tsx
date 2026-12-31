@@ -1,4 +1,4 @@
-import { reporter } from "./source";
+import { listed } from "./source";
 import { renderToReadableStream, renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import InvestmentsPage from "../../(shell)/investments/page";
@@ -238,7 +238,48 @@ it.each([
   expect(await page()).toContain(`As of ${day}`);
 });
 
+const row = (change: object) => ({
+  ...{ id: "a", name: "Brokerage", institution_name: "Alder Invest" },
+  ...{ source: "bank", currency: "USD", balance: null, ...change },
+});
+
 it("names no one else for a value that the owner typed in", () => {
-  expect(reporter("Alder Invest", "manual")).toBeNull();
-  expect(reporter("Alder Invest", "bank")).toBe("Alder Invest");
+  const [typed, sent] = listed([row({ source: "manual" }), row({ name: "B" })]);
+  expect([typed.institution, sent.institution]).toEqual([null, "Alder Invest"]);
+});
+
+it.each([
+  [
+    [{}, { name: "Birch" }],
+    ["Brokerage", "Birch"],
+  ],
+  [
+    [{}, { institution_name: "Cedar" }, { source: "manual" }],
+    ["Alder Invest", "Cedar", "typed in"],
+  ],
+  [
+    [{ mask: "1111" }, { mask: "2222" }, { institution_name: "Cedar" }],
+    ["ends in 1111", "ends in 2222", "Cedar"],
+  ],
+  [
+    [{ mask: "1111" }, { mask: "1111" }],
+    ["1 of 2", "2 of 2"],
+  ],
+])("tells accounts with the same name apart", (changes, expected) => {
+  const names = listed(changes.map(row)).map(({ name }) => name);
+  expect(names).toEqual(
+    changes.length === 2 && "name" in changes[1]
+      ? expected
+      : expected.map((detail) => `Brokerage (${detail})`),
+  );
+});
+
+it("uses those names for the parts of a holding too", async () => {
+  const twin = { ...maple, name: "Birch", institution_name: "Cedar" };
+  vi.stubGlobal("fetch", async (request: Request) =>
+    Response.json(request.url.endsWith("/portfolio") ? together : [fund, twin]),
+  );
+  const text = await page();
+  expect(text).toContain("Birch (Cedar) has no reported value");
+  expect(text).toContain("Oak Birch (Alder Invest)");
 });

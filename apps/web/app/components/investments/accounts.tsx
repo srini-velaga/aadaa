@@ -251,7 +251,13 @@ function AllInvestments({
                   positions: report.positions,
                   cash: report.cash?.amount ?? null,
                   portfolio: {
-                    accounts: report.accounts,
+                    // By the names that tell them apart.
+                    accounts: report.accounts.map((account) => ({
+                      ...account,
+                      name:
+                        accounts.find(({ id }) => id === account.account_id)
+                          ?.name ?? account.name,
+                    })),
                     cash: report.cash?.parts ?? [],
                     cashUnavailable: report.cash_unavailable,
                   },
@@ -305,6 +311,7 @@ function Views({
   const shown = useRef(start.id);
   const show = useCallback(
     (id: string | null) => {
+      if (id === shown.current) return;
       let next = known.current.get(id);
       if (!next) {
         next =

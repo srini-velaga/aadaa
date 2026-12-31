@@ -1,6 +1,6 @@
 "use server";
 
-import { reporter, startOn } from "./components/investments/source";
+import { listed, startOn } from "./components/investments/source";
 import { read } from "./read";
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -26,15 +26,11 @@ export async function loadInvestments(asked?: string) {
     api.GET("/v1/demo/accounts", options),
   );
   if (!all) return null;
-  const accounts = all
-    .filter(({ kind, archived_at }) => kind === "investment" && !archived_at)
-    .map(({ id, name, institution_name, source, currency, balance }) => ({
-      id,
-      name,
-      institution: reporter(institution_name, source),
-      currency,
-      balance: balance?.amount ?? null,
-    }));
+  const accounts = listed(
+    all.filter(
+      ({ kind, archived_at }) => kind === "investment" && !archived_at,
+    ),
+  );
   return {
     accounts,
     start: startOn(accounts, asked, { loadHoldings, loadPortfolio }),

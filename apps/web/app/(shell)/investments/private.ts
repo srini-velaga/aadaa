@@ -1,7 +1,7 @@
 import {
   type HoldingsNotice,
   type InvestmentsSource,
-  reporter,
+  listed,
   startOn,
 } from "../../components/investments/source";
 import { readPrivate } from "../../session/read";
@@ -102,16 +102,10 @@ export function privateSource(
         ({ kind, archived_at }) => kind === "investment" && !archived_at,
       );
       return {
-        accounts: investments.map(
-          ({ id, name, institution_name, source, currency, balance }) => ({
-            id,
-            name,
-            institution: reporter(institution_name, source),
-            currency,
-            balance: balance?.amount ?? null,
-            notice: noticeFor(id),
-          }),
-        ),
+        accounts: listed(investments).map((account) => ({
+          ...account,
+          notice: noticeFor(account.id),
+        })),
         start: startOn(investments, asked, { loadHoldings, loadPortfolio }),
         notice: banks.then((rows) =>
           missing(rows, new Set(investments.map(({ id }) => id))),
