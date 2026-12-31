@@ -53,6 +53,34 @@ function holdPage() {
   };
 }
 
+const visible = (element: Element) =>
+  element.checkVisibility({ visibilityProperty: true });
+
+/** Tab goes from the last control in the sheet to the first, and back. */
+function keepTab(event: KeyboardEvent, sheet: HTMLElement) {
+  const from = document.activeElement;
+  if (!from || !sheet.contains(from)) return;
+  // Plaid's window lies over the sheet and has to stay within reach.
+  if ([...document.querySelectorAll("iframe")].some(visible)) return;
+  const controls = [
+    ...sheet.querySelectorAll<HTMLElement>(
+      "a[href], button, input, select, textarea, summary, [tabindex]",
+    ),
+  ].filter(
+    (control) =>
+      control.tabIndex >= 0 &&
+      !control.matches(":disabled") &&
+      visible(control),
+  );
+  // The focus can also be on a heading, which Tab itself never reaches.
+  const ahead = event.shiftKey
+    ? Node.DOCUMENT_POSITION_PRECEDING
+    : Node.DOCUMENT_POSITION_FOLLOWING;
+  if (controls.some((to) => from.compareDocumentPosition(to) & ahead)) return;
+  event.preventDefault();
+  controls.at(event.shiftKey ? -1 : 0)?.focus();
+}
+
 /**
  * A panel over the page, from the right on wide windows and from the bottom on phones.
  * What is in it stays while it is closed, so that nothing typed or begun is lost.
@@ -127,9 +155,11 @@ export function Sheet({
   useEffect(() => {
     if (!shown) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.defaultPrevented) return;
       // A dialog of its own, such as the one before signing out, comes first.
       if (document.querySelector("dialog[open]")) return;
+      if (event.key === "Tab") keepTab(event, sheet.current!);
+      if (event.key !== "Escape") return;
       event.preventDefault();
       close();
     }

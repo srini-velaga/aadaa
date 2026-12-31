@@ -343,12 +343,41 @@ def test_browser_accounts_sheet(
         manage.press("Enter")
         expect(sheet.get_by_role("heading", name="Manage accounts")).to_be_focused()
         assert page.url == url + "/overview#accounts"
+        # Tab goes round in it, both ways.
+        first = sheet.get_by_role("button", name="Add account")
+        last = sheet.get_by_role("button", name="Archived accounts")
+        expect(last).to_be_visible()
+        page.keyboard.press("Shift+Tab")
+        expect(last).to_be_focused()
+        page.keyboard.press("Tab")
+        expect(first).to_be_focused()
+        page.keyboard.press("Shift+Tab")
+        expect(last).to_be_focused()
+        page.keyboard.press("Tab")
         for _ in range(40):
             page.keyboard.press("Tab")
-            assert page.evaluate(
-                "document.activeElement === document.body"
-                " || !!document.activeElement.closest('[role=dialog]')"
-            )
+            assert page.evaluate("!!document.activeElement.closest('[role=dialog]')")
+        # Plaid's window lies over the sheet, outside it, and can be reached.
+        page.evaluate(
+            """() => {
+              const frame = document.createElement("iframe");
+              frame.title = "Bank window";
+              frame.srcdoc = "<button>Continue</button>";
+              frame.style.cssText = "position:fixed;inset:0;z-index:9999";
+              document.body.append(frame);
+            }"""
+        )
+        expect(
+            page.frame_locator("iframe[title='Bank window']").get_by_role("button")
+        ).to_be_visible()
+        last.focus()
+        page.keyboard.press("Tab")
+        expect(last).not_to_be_focused()
+        expect(first).not_to_be_focused()
+        page.evaluate(
+            "document.querySelector('iframe[title=\"Bank window\"]').remove()"
+        )
+        first.focus()
         page.keyboard.press("Escape")
         expect(sheet).to_have_count(0)
         expect(manage).to_be_focused()
