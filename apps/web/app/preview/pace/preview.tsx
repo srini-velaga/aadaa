@@ -81,9 +81,11 @@ function start(name: string, recap: string) {
     },
     loadCashFlow: async () => flow,
     loadBreakdown: async (interval) => {
-      if ("slowly" in window)
-        await new Promise((resolve) => setTimeout(resolve, 800));
       if ("offline" in window) return null;
+      if ("slowly" in window)
+        await new Promise((resolve) =>
+          setTimeout(resolve, Number((window as { slowly?: number }).slowly)),
+        );
       const before = read++;
       if (recap === "no-flow" && !before) return null;
       if (recap === "no-refresh" && before === 1) return null;

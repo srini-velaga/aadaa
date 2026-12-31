@@ -37,7 +37,12 @@ function share(percent: string) {
 }
 
 /** Which accounts are not known for all of a period, and since when. */
-function gaps(p: Period, missing: string[], accounts: AccountNames) {
+function gaps(
+  p: Period,
+  missing: string[],
+  empty: string[],
+  accounts: AccountNames,
+) {
   const list = new Intl.ListFormat("en-US");
   const late = p.late ?? [];
   const others = missing.filter(
@@ -59,6 +64,11 @@ function gaps(p: Period, missing: string[], accounts: AccountNames) {
           `Part of ${periodName(p.period, true)} is missing from ${names(others)}. That may need a new sign-in or a newer file.`,
         ]
       : []),
+    ...(empty.length
+      ? [
+          `No transactions in ${list.format(empty.map((month) => periodName(month, true)))}.`,
+        ]
+      : []),
   ].join(" ");
 }
 
@@ -68,6 +78,7 @@ export function Headline({
   asOf,
   recap,
   missing,
+  empty = [],
   known,
   unchecked = false,
   accounts,
@@ -79,6 +90,8 @@ export function Headline({
   recap?: Recap;
   /** The accounts that a finished month of it has a gap from. */
   missing: string[];
+  /** Its finished months without any transaction. */
+  empty?: string[];
   known: boolean;
   /** Whether nobody could look for gaps in its finished months. */
   unchecked?: boolean;
@@ -129,7 +142,7 @@ export function Headline({
             {p.income !== null && nonzero(p.income)
               ? `Recorded income ${money(p.income)}. `
               : "No income is known for these dates, so we can’t say what you kept. "}
-            {gaps(p, missing, accounts)}
+            {gaps(p, missing, empty, accounts)}
             {unchecked && " We couldn’t check it for gaps."}
           </p>
         )}

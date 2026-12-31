@@ -149,9 +149,12 @@ export function Trends({
   accounts,
   alerts,
   pace,
+  onReturn,
 }: Pick<OverviewRequests, "flow" | "accounts" | "alerts"> & {
   pace: ReturnType<OverviewSource["loadPace"]>;
   source: OverviewSource;
+  /** Someone came back after a while, so other things can have changed too. */
+  onReturn?: () => void;
 }) {
   const [alert] = useState(() => arrivingAlert(source));
   // Counts the changes of paydays, which the next 30 days use.
@@ -199,11 +202,12 @@ export function Trends({
   const [seen, see] = useState(() =>
     alert ? "#cash-flow" : saved ? location.hash : "",
   );
-  const [linked, arriveBy] = useState<string>();
+  // Counted, because the same address can lead here again.
+  const [linked, arriveBy] = useState<{ to: string; nth: number }>();
   if (seen !== fragment) {
     see(fragment);
     if (fragment in links) {
-      arriveBy(fragment);
+      arriveBy((last) => ({ to: fragment, nth: (last?.nth ?? 0) + 1 }));
       choose("Cash flow");
     }
   }
@@ -217,6 +221,7 @@ export function Trends({
     named.refresh(false);
     history.refresh(false);
     thisMonth.refresh(false);
+    onReturn?.();
   });
   const watches = useWatches(source.watches, returns);
   const shown = useAnswer(history.request);
@@ -302,9 +307,9 @@ export function Trends({
           )}
         </div>
         <View
-          key={linked}
+          key={linked?.nth}
           target={target}
-          latestRecap={!!linked && links[linked]}
+          latestRecap={!!linked && links[linked.to]}
           recaps={recaps}
           accounts={names}
           show={show}

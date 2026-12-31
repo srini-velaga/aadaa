@@ -8,6 +8,7 @@ import {
   toPlotNumber,
 } from "../charts/charts-format";
 import { money, signed } from "../overview/format";
+import { addMonths } from "../overview/period";
 import {
   amountDirection,
   categoryLabel,
@@ -204,6 +205,17 @@ export function standing(p: Period, recaps?: Recaps | null) {
   const months = recaps?.months ?? [];
   const between = (start: string, end: string) =>
     months.filter(({ month }) => month + "-01" >= start && month + "-01" < end);
+  /** Finished months without any transaction, with others before and after them. */
+  const without = (start: string, end: string) => {
+    const found: string[] = [];
+    const oldest = months.at(-1)?.month ?? "";
+    for (let month = start.slice(0, 7); month + "-01" < end;) {
+      if (month > oldest && months.length && month < months[0].month)
+        if (!months.some((each) => each.month === month)) found.push(month);
+      month = addMonths(month, 1);
+    }
+    return found;
+  };
   const incomplete = (month: Recap) =>
     month.missing.length > 0 || month.unsaved || month.other_currencies;
   const at = months.findIndex(({ month }) => month === p.period);
@@ -214,17 +226,26 @@ export function standing(p: Period, recaps?: Recaps | null) {
     : undefined;
   /** The accounts that a finished month has a gap from. */
   const missing = [...new Set(within.flatMap((month) => month.missing))];
+  const empty = p.net === null ? [] : without(p.start, p.end);
   const known =
-    p.net !== null && !missing.length && (!!recap || !p.late?.length);
+    p.net !== null &&
+    !missing.length &&
+    !empty.length &&
+    (!!recap || !p.late?.length);
   // The oldest one was never compared there, so it says nothing about this.
   const apart = !!recap && !recap.change && at < months.length - 1;
   return {
     recap,
     before: at < 0 ? undefined : months[at + 1],
     missing,
+    empty,
     known,
     comparable:
-      known && !!earlier && !apart && ![...within, ...earlier].some(incomplete),
+      known &&
+      !!earlier &&
+      !apart &&
+      ![...within, ...earlier].some(incomplete) &&
+      !without(firstDay(p.before!.period), p.start).length,
   };
 }
 

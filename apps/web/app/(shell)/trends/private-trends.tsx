@@ -16,14 +16,14 @@ function loadTrends(session: Session) {
 }
 
 function Loaded({ own, reports }: ReturnType<typeof loadTrends>) {
-  const { ready, failed, retry, categories } = useOwnCategories(
+  const { ready, failed, retry, refresh, categories } = useOwnCategories(
     own.source,
     own.initial,
   );
   return (
     <CategoryList value={categories}>
       {failed && <Retry name="Your own categories" retry={retry} />}
-      {ready ? <Trends {...reports} /> : <PendingTrends />}
+      {ready ? <Trends {...reports} onReturn={refresh} /> : <PendingTrends />}
     </CategoryList>
   );
 }

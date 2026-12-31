@@ -68,6 +68,36 @@ describe("what can be said about a period", () => {
     }
   });
 
+  it("says nothing about a quarter with a month that nobody has", () => {
+    const [p] = breakdown("normal", "quarter").periods.slice(-1);
+    const all = recaps("normal")!;
+    const [newest, ...older] = all.months;
+    const known = {
+      ...all,
+      months: [{ ...newest, month: "2026-12" }, ...older],
+    };
+    known.months = known.months.filter(({ month }) => month !== "2026-11");
+    expect(standing(p, known)).toMatchObject({
+      known: false,
+      comparable: false,
+      empty: ["2026-11"],
+    });
+    const html = text(
+      render(
+        <Headline
+          period={p}
+          asOf={AS_OF}
+          {...standing(p, known)}
+          accounts={accounts}
+          numbers="always"
+        />,
+      ),
+    );
+    expect(html).toContain("No transactions in November.");
+    // The months after the newest recap are not finished.
+    expect(standing(p, all).empty).toEqual([]);
+  });
+
   it("has the dates so far, also on the first day", () => {
     const p = month("normal", "2026-12");
     expect(dates(p, "2026-12-01T09:00:00Z")).toBe("Dec 1, 2026");

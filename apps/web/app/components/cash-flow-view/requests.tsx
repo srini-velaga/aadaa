@@ -29,9 +29,22 @@ export function useAnswers<T>(
     read()
       .catch(() => null)
       .then((next) => {
-        if (asked.current.get(key) === version)
+        const late = asked.current.get(key) !== version;
+        if (!late || next !== null)
           setAnswers((all) => {
             const old = all[key];
+            // One that arrives after a newer one was asked for is better than none.
+            if (late)
+              return old?.value != null
+                ? all
+                : {
+                    ...all,
+                    [key]: {
+                      value: next,
+                      of: version,
+                      latest: old?.latest ?? version,
+                    },
+                  };
             const kept = next === null && old?.value != null;
             return {
               ...all,

@@ -219,7 +219,7 @@ def test_a_gap_is_compared_with_nothing(
     expect(dialog).to_contain_text("Recorded spending")
     expect(button(dialog, "Compare")).to_have_count(0)
     # A quarter that takes a while leaves the words about the month as they are.
-    page.evaluate("() => { window.slowly = true }")
+    page.evaluate("() => { window.slowly = 800 }")
     button(dialog, "Quarter").click()
     expect(dialog).to_contain_text("November 2026")
     expect(dialog).to_contain_text("Recorded spending")
@@ -494,3 +494,34 @@ def test_income_opens_only_where_one_category_has_all_of_it(
     expect(shown).to_contain_text("Where it came from")
     link = shown.get_by_role("link", name="View income transactions")
     expect(link).to_have_count(links)
+
+
+def test_figures_that_arrive_late_are_better_than_none(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.clock.install()
+    page.add_init_script("window.slowly = 130_000")
+    page.goto(preview_url + "#cash-flow")
+    shown = page.get_by_role("region", name="Cash flow", exact=True)
+    expect(shown).to_contain_text("Loading")
+    page.wait_for_timeout(300)
+    page.evaluate("window.offline = true")
+    leave_and_return(page)
+    # What was asked for on return fails, and the first answer comes after that.
+    expect(shown).to_contain_text("Cash flow could not be loaded.")
+    page.clock.run_for(20_000)
+    expect(shown).to_contain_text("Where it went")
+
+
+def test_the_same_address_leads_to_the_recap_again(
+    page: Page,  # noqa: F811
+    preview_url: str,  # noqa: F811
+) -> None:
+    page.goto(preview_url + "#review", wait_until="networkidle")
+    expect(period(page)).to_have_value("2026-11")
+    period(page).select_option("2026-10")
+    page.evaluate("location.hash = ''")
+    expect(period(page)).to_have_value("2026-10")
+    page.evaluate("location.hash = '#review'")
+    expect(period(page)).to_have_value("2026-11")

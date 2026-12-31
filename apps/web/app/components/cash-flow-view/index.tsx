@@ -256,6 +256,7 @@ export function View({
     interval: Interval;
     recap?: Recap;
     missing: string[];
+    empty: string[];
     known: boolean;
     unchecked: boolean;
   }>();
@@ -316,10 +317,11 @@ export function View({
         recap: undefined,
         before: undefined,
         missing: [],
+        empty: [],
         known: false,
         comparable: false,
       };
-  const { recap, before, missing } = stood;
+  const { recap, before, missing, empty } = stood;
   /** Whether finished months are in it, which can have gaps that only a recap knows. */
   const reviewed = !!p && (interval !== "month" || !goesOn(p, answer!.as_of));
   const unchecked = reviewed && recapped === null;
@@ -336,6 +338,7 @@ export function View({
         interval,
         recap,
         missing,
+        empty,
         known,
         unchecked,
       }
@@ -586,6 +589,7 @@ export function View({
                     asOf={answer.as_of}
                     recap={recap}
                     missing={missing}
+                    empty={empty}
                     known={known}
                     unchecked={unchecked}
                     accounts={accounts}
@@ -790,6 +794,7 @@ export function View({
                     asOf={result.asOf}
                     recap={result.recap}
                     missing={result.missing}
+                    empty={result.empty}
                     known={false}
                     unchecked={result.unchecked}
                     accounts={accounts}
