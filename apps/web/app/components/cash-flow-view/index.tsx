@@ -286,9 +286,11 @@ export function View({
   const [opened, setPanel] = useState<Line>();
   const spending = section === "Spending";
   const paged = section === "Cash flow";
+  const [toRecap, setToRecap] = useState(latestRecap);
   const [lastSection, setLastSection] = useState(section);
   if (lastSection !== section) {
     setLastSection(section);
+    setToRecap(false);
     setPanel(undefined);
   }
   const categories = useCategories();
@@ -303,7 +305,6 @@ export function View({
   const { answer, of, recaps } = together(read, readRecaps);
   const periods: Period[] = answer?.periods ?? [];
   const [initial, setInitial] = useState(target ?? saved);
-  const [toRecap, setToRecap] = useState(latestRecap);
   const newest = recaps?.answer?.months[0];
   if (toRecap && recaps?.answer) {
     setToRecap(false);
@@ -470,6 +471,7 @@ export function View({
     root.current?.querySelector<HTMLButtonElement>(selector)?.focus();
   }
   function pick(line: Line) {
+    setToRecap(false);
     setCursor(undefined);
     if (line.key === panel?.key || (line.key === group?.key && line.items)) {
       setPanel(undefined);

@@ -442,6 +442,14 @@ def test_the_link_to_the_recap_keeps_a_choice(
     page.wait_for_load_state("networkidle")
     page.wait_for_timeout(2_000)
     expect(period(page)).to_have_value("2026-10")
+    # Going on to another section, or into a category, is a choice as well.
+    page.goto("about:blank")
+    page.goto(preview_url + "?recap=slow#review", wait_until="commit")
+    button(page, "Spending").click()
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(2_000)
+    button(page, "Cash flow").click()
+    expect(period(page)).to_have_value("2026-12")
     # Where the recaps fail, the link still gets there once they are read again.
     page.goto("about:blank")
     page.goto(preview_url + "?recap=failing#review", wait_until="networkidle")
