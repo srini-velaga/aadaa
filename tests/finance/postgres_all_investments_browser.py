@@ -154,8 +154,14 @@ def test_browser_all_investments(
         expect(picker).to_have_value("")
         page.go_forward()
         expect(retirement).to_contain_text("$21,000.00")
+        # The link that jumps to the content stays on the account.
+        page.get_by_role("link", name="Skip to main content").press("Enter")
+        page.wait_for_url("**/investments#main-content")
+        expect(retirement).to_contain_text("$21,000.00")
+        expect(picker).to_have_value(str(RETIREMENT))
         picker.select_option(label="All investments")
         expect(scene).to_contain_text("$33,000.00")
+        assert page.url == url + "/investments"
 
         # A price goes missing. The gap is told, and never given to the holding.
         save(admin, BROKERAGE, "600", *shares, (ESTATE, 15, None), hour=22)

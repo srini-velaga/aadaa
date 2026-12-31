@@ -321,6 +321,8 @@ function Views({
     function restore(state: Entry | null) {
       if (window.location.pathname !== PAGE) return;
       const place = state?.investment;
+      // "Skip to main content" makes an entry too, and is no other view.
+      if (place === undefined && window.location.hash) return;
       // With one account left there is no view of all of them together.
       if (place === undefined || accounts.length === 1) return show(start.id);
       const id = accounts[place - 1]?.id ?? null;
@@ -340,7 +342,7 @@ function Views({
     window.history.pushState(
       { investment: place, check: checkOf(id) } satisfies Entry,
       "",
-      signedIn ? undefined : id === null ? PAGE : `${PAGE}?account_id=${id}`,
+      signedIn || id === null ? PAGE : `${PAGE}?account_id=${id}`,
     );
     show(id);
     // The card that was pressed is gone.
