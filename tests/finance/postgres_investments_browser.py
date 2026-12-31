@@ -5,13 +5,15 @@ import re
 import sys
 from decimal import ROUND_DOWN, Decimal
 
+from incomplete_sample import add_unpriced_note
 from playwright.sync_api import expect, sync_playwright
 from postgres import add_account, admin, demo, server, web_server  # noqa: F401
 from postgres_sign_in_browser import assert_fits
 from sqlalchemy import Engine
 
 from database.demo import DEMO
-from database.portfolio import BROKERAGE, seed_portfolio
+from database.history import BROKERAGE
+from database.portfolio import seed_portfolio
 from database.seed import seed
 
 
@@ -32,14 +34,15 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         ).to_be_visible()
 
         seed_portfolio(demo)
+        add_unpriced_note(demo)
         page.reload()
         # One account needs neither a choice nor a total of its own.
         account = main.get_by_role("region", name="Brokerage", exact=True)
         expect(main.get_by_label("Investment account")).to_have_count(0)
-        expect(account).to_contain_text("Brokerage value$17,786.20")
+        expect(account).to_contain_text("Brokerage value$19,286.20")
         expect(account).to_contain_text("Reported account value · Jan 1, 2026")
         expect(account).to_contain_text("As of Dec 31, 2025")
-        expect(account).to_contain_text("The chart covers $16,286.20 of priced")
+        expect(account).to_contain_text("The chart covers $17,786.20 of priced")
         response = page.request.get(f"{api_url}/v1/demo/accounts/{BROKERAGE}/holdings")
         assert response.ok
         # The page rounds partial coverage away from 100% to one decimal.
@@ -50,19 +53,19 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         priced = account.get_by_role("group").filter(has=why)
         why.click()
         expect(priced).to_contain_text(f"which is {percent}%")
-        expect(priced).to_contain_text("$16,286.20 of the $17,786.20 that was reported")
+        expect(priced).to_contain_text("$17,786.20 of the $19,286.20 that was reported")
         expect(priced).to_contain_text("Private note has no price we can use")
 
         rows = account.get_by_role("region", name="Holdings").get_by_role("listitem")
-        fund = rows.filter(has_text="Total market fund")
-        expect(fund).to_contain_text("$10,868.95")
-        expect(fund).to_contain_text("66.7%")
-        price = fund.get_by_text("$129.20")
+        fund = rows.filter(has_text="US stocks")
+        expect(fund).to_contain_text("$10,500.00")
+        expect(fund).to_contain_text("59.0%")
+        price = fund.get_by_text("$100.00", exact=True)
         expect(price).to_be_hidden()
         fund.locator("summary").press("Enter")
         expect(price).to_be_visible()
-        expect(fund).to_contain_text("Units84.125")
-        expect(rows.filter(has_text="Cash")).to_contain_text("$2,420.25")
+        expect(fund).to_contain_text("Units105")
+        expect(rows.filter(has_text="Cash")).to_contain_text("$686.20")
         note = rows.filter(has_text="Private note")
         note.locator("summary").press("Enter")
         # One row is open at a time.
@@ -73,16 +76,16 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
 
         fields = account.get_by_role("slider", name="Holdings in Brokerage")
         expect(fields).to_have_attribute(
-            "aria-valuetext", "Brokerage value: $17,786.20"
+            "aria-valuetext", "Brokerage value: $19,286.20"
         )
         fields.focus()
         box = fields.bounding_box()
         fields.press("End")
-        expect(fields).to_have_attribute("aria-valuenow", "3")
-        expect(account.locator(".scene")).to_contain_text("Cash$2,420.25")
+        expect(fields).to_have_attribute("aria-valuenow", "4")
+        expect(account.locator(".scene")).to_contain_text("Cash$686.20")
         fields.press("ArrowLeft")
         expect(fields).to_have_attribute(
-            "aria-valuetext", "Bond fund: $2,997.00. 18.4% of the priced holdings"
+            "aria-valuetext", "Bonds: $2,400.00. 13.5% of the priced holdings"
         )
         fields.press("Home")
         expect(fields).to_have_attribute("aria-valuenow", "0")
@@ -96,7 +99,7 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         row = groups.get_by_role("button", name=re.compile(r"^Brokerage\b"))
         expect(row).to_have_count(1)
         expect(row).to_have_attribute("aria-expanded", "false")
-        expect(row).to_contain_text("$17,786.20")
+        expect(row).to_contain_text("$19,286.20")
         expect(groups.get_by_text("What you have")).to_have_count(0)
         expect(groups.locator(".hills-birds path")).to_have_count(2)
         inline = groups.get_by_role("region", name="Brokerage", exact=True)
@@ -116,7 +119,7 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
                 "button", name="Try again: Holdings for Brokerage"
             )
             expect(again).to_be_visible()
-            expect(row).to_contain_text("$17,786.20")
+            expect(row).to_contain_text("$19,286.20")
         finally:
             with demo.begin() as conn:
                 conn.exec_driver_sql("GRANT SELECT ON holdings TO finance_demo_reader")
@@ -139,7 +142,7 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
             add_account(conn, DEMO, 106, kind="investment")
         page.goto(url + "/investments")
         together = main.get_by_role("region", name="All investments", exact=True)
-        expect(together).to_contain_text("Portfolio value$17,786.20")
+        expect(together).to_contain_text("Portfolio value$19,286.20")
         expect(together).to_contain_text("1 of 2 accounts")
         expect(together).to_contain_text("Synthetic manual 106 has no reported value")
         together.get_by_role("button", name=re.compile("^Brokerage")).click()
@@ -155,6 +158,6 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         page.go_back()
         expect(fund).to_be_visible()
         page.go_back()
-        expect(together).to_contain_text("Portfolio value$17,786.20")
+        expect(together).to_contain_text("Portfolio value$19,286.20")
         assert page.url == url + "/investments"
         browser.close()

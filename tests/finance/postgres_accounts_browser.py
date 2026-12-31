@@ -2,13 +2,16 @@
 
 import os
 import sys
+from datetime import date
 from uuid import UUID
 
+from incomplete_sample import lose_balance
 from playwright.sync_api import expect, sync_playwright
 from postgres import admin, demo, server, web_server  # noqa: F401
 from postgres_sign_in_browser import assert_fits
 from sqlalchemy import Engine
 
+from database.history import VACATION
 from database.portfolio import seed_portfolio
 from database.seed import NAMES, seed
 
@@ -31,6 +34,7 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
 
         seed(demo)
         seed_portfolio(demo)
+        lose_balance(demo, VACATION, date(2026, 1, 1))
         page.reload()
         expect(empty).to_have_count(0)
         expect(rows).to_have_count(5)
@@ -38,7 +42,7 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
         expect(cash.get_by_role("listitem")).to_have_count(3)
         for number, kind, amount in (
             (101, "Checking", "$4,285.50"),
-            (102, "Savings", "$0.00"),
+            (102, "Savings", "$3,000.00"),
             (103, "Credit card", "$642.18 owed"),
             (104, "Savings · Not in the totals", "Unavailable"),
         ):
@@ -52,25 +56,25 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
 
         # The fields and the debt come from the same totals as Overview.
         scene = main.locator(".scene")
-        expect(scene).to_contain_text("What you have$22,071.70in 3 accounts, as of Jan")
+        expect(scene).to_contain_text("What you have$25,071.70in 3 accounts, as of Jan")
         expect(scene).to_contain_text("You owe $642.18")
         expect(main).to_contain_text("Partial: 4 of 5 accounts included")
         fields = scene.get_by_role("slider", name="Parts of what you have")
-        expect(fields).to_have_attribute("aria-valuetext", "What you have: $22,071.70")
+        expect(fields).to_have_attribute("aria-valuetext", "What you have: $25,071.70")
         box = fields.bounding_box()
         fields.press("ArrowRight")
         fields.press("ArrowRight")
         expect(fields).to_have_attribute(
-            "aria-valuetext", "Cash: $4,285.50. 19.4% of what you have, in 2 accounts"
+            "aria-valuetext", "Cash: $7,285.50. 29.1% of what you have, in 2 accounts"
         )
         assert fields.bounding_box() == box
         fields.press("Escape")
-        expect(scene).to_contain_text("What you have$22,071.70")
+        expect(scene).to_contain_text("What you have$25,071.70")
         fields.hover(position={"x": 20, "y": 100})
-        expect(scene).to_contain_text("80.6% of what you have, in Brokerage")
+        expect(scene).to_contain_text("70.9% of what you have, in Brokerage")
         assert fields.bounding_box() == box
         page.mouse.move(5, 5)
-        expect(scene.get_by_text("80.6% of what you have")).to_have_count(0)
+        expect(scene.get_by_text("70.9% of what you have")).to_have_count(0)
         assert_fits(page, "accounts")
 
         with demo.begin() as conn:
@@ -87,6 +91,6 @@ def test_browser_accounts(demo: Engine) -> None:  # noqa: F811
                 conn.exec_driver_sql("GRANT SELECT ON accounts TO finance_demo_reader")
         page.keyboard.press("Enter")
         expect(rows).to_have_count(5)
-        expect(scene).to_contain_text("What you have$22,071.70")
+        expect(scene).to_contain_text("What you have$25,071.70")
         expect(retry).to_have_count(0)
         browser.close()

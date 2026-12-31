@@ -20,6 +20,7 @@ from sqlalchemy import Connection, Engine, select
 from database.balances import record_balance
 from database.connection import owner_transaction
 from database.demo import DEMO, reader_engine
+from database.history import BROKERAGE
 from database.holdings import load_holdings, record_holdings
 from database.models import (
     AccountRow,
@@ -28,7 +29,7 @@ from database.models import (
     HoldingSnapshotRow,
     SecurityRow,
 )
-from database.portfolio import BROKERAGE, SOLD, UNPRICED, seed_portfolio, snapshots
+from database.portfolio import seed_portfolio, snapshots
 from database.provision_demo import provision
 from database.seed import SECOND, seed
 
@@ -281,13 +282,6 @@ def test_portfolio_seeds_once(admin: Engine) -> None:  # noqa: F811
         assert latest is not None
         assert latest.as_of == snapshots()[-1].as_of
         assert set(latest.positions) == set(snapshots()[-1].positions)
-        names = {p.security.id: p for p in latest.positions}
-        assert names[UNPRICED.id].price is None and SOLD.id not in names
-        assert conn.scalar(
-            select(sa.func.count())
-            .select_from(HoldingRow)
-            .where(HoldingRow.security_id == SOLD.id)
-        )
     for _ in range(2):
         seed(admin)
         seed_portfolio(admin)

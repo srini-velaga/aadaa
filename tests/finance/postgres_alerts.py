@@ -399,7 +399,7 @@ def test_the_demo_tells_what_its_last_month_shows(
             ("above_usual", "transport", "968.20"),
             ("above_usual", "shopping", "109.65"),
             ("usual_reached", "groceries", "7.96"),
-            ("paycheck", "Payroll", None),
+            ("paycheck", "Willow Studio", None),
             ("price_rise", "entertainment", "2.00"),
             ("new_quarter", "Quarterly Cash", "2026-01-01"),
         ]

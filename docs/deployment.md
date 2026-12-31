@@ -98,7 +98,9 @@ names of sample rows.
 When the [sample year](../database/history.py) changes, run
 `make db-update-samples ENV_FILE=.env.demo` to replace the stored one. It needs no
 migration and can run before or after the new API is deployed. It changes only the sample
-transactions and month-end balances, all at once, and a repeated run changes nothing.
+transactions, balances and holdings, all at once, and a repeated run changes nothing. For
+the hosted demo, [the release](#updates) does this once you approve it. The
+website is live before that, so it must not promise figures that only the new sample has.
 
 ## 3. Google Cloud
 
@@ -261,6 +263,8 @@ are set up. Supabase Pro never pauses.
 - **Web:** use **Instant Rollback** on the Vercel project.
 - **Database:** `make db-rollback` always acts on the local database. Fix the demo with
   a new migration, or create it again from step 1.
+- **Sample data:** it stays when the API goes back, and both versions must work with it.
+  Reverting the commit alone mixes old and new balances, so correct the sample in a new one.
 - **Take the API offline:**
   `gcloud run services delete aadaa-api --region us-east5`.
 

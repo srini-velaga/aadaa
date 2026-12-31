@@ -4844,7 +4844,7 @@ export interface components {
             format: components["schemas"]["FileFormat"];
             /**
              * Search
-             * @description Part of the merchant name, in any letter case.
+             * @description Part of the merchant name, without regard to case or accents.
              * @default
              */
             search: string;
@@ -10342,7 +10342,7 @@ export interface operations {
                 /** @description First date to leave out, after the range. */
                 end?: string | null;
                 limit?: number;
-                /** @description Part of the merchant name, in any letter case. */
+                /** @description Part of the merchant name, without regard to case or accents. */
                 search?: string;
                 /** @description First date to include. */
                 start?: string | null;
@@ -12255,7 +12255,7 @@ export interface operations {
                 /** @description First date to leave out, after the range. */
                 end?: string | null;
                 limit?: number;
-                /** @description Part of the merchant name, in any letter case. */
+                /** @description Part of the merchant name, without regard to case or accents. */
                 search?: string;
                 /** @description First date to include. */
                 start?: string | null;
