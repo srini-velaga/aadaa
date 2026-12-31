@@ -189,12 +189,12 @@ function AllInvestments({
   onOpen: (id: string) => void;
 }) {
   // They come from the list of accounts, so they stay when the rest fails.
-  const cards = (
+  const cardsOf = (shown: typeof accounts) => (
     <ul
       aria-label="Investment accounts"
       className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] gap-3"
     >
-      {accounts.map(({ id, name, balance, currency }) => (
+      {shown.map(({ id, name, balance, currency }) => (
         <li key={id} className="grid">
           <button
             type="button"
@@ -211,6 +211,7 @@ function AllInvestments({
       ))}
     </ul>
   );
+  const cards = cardsOf(accounts);
   return (
     <section aria-label="All investments" className="grid grid-cols-1 gap-4">
       <AllNotices accounts={accounts} />
@@ -242,7 +243,16 @@ function AllInvestments({
               <Investments
                 state="ready"
                 name="Portfolio"
-                between={cards}
+                // A balance can have changed since the accounts were listed.
+                between={cardsOf(
+                  accounts.flatMap((account) => {
+                    const found = report.accounts.find(
+                      ({ account_id }) => account_id === account.id,
+                    );
+                    const balance = found?.account_value?.amount ?? null;
+                    return found ? { ...account, balance } : [];
+                  }),
+                )}
                 data={{
                   currency: report.currency,
                   accountValue: report.value,

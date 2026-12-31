@@ -274,6 +274,20 @@ it.each([
   );
 });
 
+it("shows the balances that the total is made of", async () => {
+  const older = { ...fund, balance: { amount: "400" } };
+  vi.stubGlobal("fetch", async (request: Request) =>
+    Response.json(
+      request.url.endsWith("/portfolio") ? together : [older, maple],
+    ),
+  );
+  // Before the total is there, the cards show what the accounts were listed with.
+  const [waiting, ready] = (await page()).split("Portfolio value $500.00");
+  expect(waiting).toMatch(/Birch \$400\.00 .*Maple Unavailable/);
+  expect(ready).toMatch(/Birch \$500\.00 .*Maple Unavailable/);
+  expect(ready).not.toContain("$400.00");
+});
+
 it("uses those names for the parts of a holding too", async () => {
   const twin = { ...maple, name: "Birch", institution_name: "Cedar" };
   vi.stubGlobal("fetch", async (request: Request) =>
