@@ -1,4 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { AS_OF, breakdown } from "../../preview/pace/cash";
+import { recaps } from "../../preview/pace/recaps";
+import { keptIsKnown, type Checks } from "./kept";
 import { activityScope } from "./month-so-far";
 
 const names = [
@@ -26,3 +29,42 @@ it("names the accounts behind the activity only where some are missing", () => {
     "Everyday checking only",
   );
 });
+
+it.each([
+  ["a finished month", "normal", "2026-11", true],
+  [
+    "a finished month with a gap, such as a file that ends early",
+    "missing",
+    "2026-11",
+    false,
+  ],
+  ["a finished month whose recap fails", "failed", "2026-11", false],
+  ["the month so far", "normal", "2026-12", true],
+])(
+  "says what was kept only where Trends does: %s",
+  async (_, name, period, known) => {
+    const loadRecaps = vi.fn(async () =>
+      name === "failed" ? null : recaps(name),
+    );
+    const answer = breakdown(name === "failed" ? "normal" : name, "month");
+    const months = answer.periods
+      .filter((each) => each.period <= period)
+      .map((each) => ({ ...each, late: undefined }));
+    const report = { as_of: AS_OF, months } as unknown as Parameters<
+      typeof keptIsKnown
+    >[0];
+    const loadBreakdown = async () =>
+      answer as Awaited<ReturnType<Checks["loadBreakdown"]>>;
+    expect(await keptIsKnown(report, { loadBreakdown, loadRecaps })).toBe(
+      known,
+    );
+    // Only a finished month has a recap.
+    expect(loadRecaps).toHaveBeenCalledTimes(period === "2026-12" ? 0 : 1);
+    expect(
+      await keptIsKnown(report, {
+        loadBreakdown: async () => null,
+        loadRecaps,
+      }),
+    ).toBe(false);
+  },
+);

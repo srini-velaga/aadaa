@@ -110,6 +110,8 @@ export interface OverviewRequests {
   recent: ReturnType<OverviewSource["loadRecent"]>;
   flow: ReturnType<OverviewSource["loadCashFlow"]>;
   accounts: ReturnType<OverviewSource["loadAccounts"]>;
+  /** Whether what was kept can be said. Only the demo, which never changes, knows it. */
+  kept?: Promise<boolean>;
   review?: {
     initial: Promise<number | null>;
     load: () => Promise<number | null>;
@@ -298,11 +300,15 @@ const active = (accounts?: Awaited<OverviewRequests["accounts"]>) =>
 
 /** The sections beside the accounts. Each loads and fails by itself. */
 function Activity({
+  source,
+  kept,
   cashFlow,
   covered,
   recent,
   accounts,
 }: {
+  source: OverviewSource;
+  kept: OverviewRequests["kept"];
   cashFlow: ReturnType<typeof useRequest<Schema["CashFlow"]>>;
   /** What tells the accounts that have activity. */
   covered: Pick<Schema["CashFlow"], "coverage"> | null;
@@ -323,7 +329,14 @@ function Activity({
         fallback={<LoadingTile name="This month" />}
         failureWrapper={FailedTile}
       >
-        {(report) => <MonthSoFar report={report} scope={counted} />}
+        {(report) => (
+          <MonthSoFar
+            report={report}
+            scope={counted}
+            checks={source}
+            kept={kept}
+          />
+        )}
       </Section>
       <Section
         {...recent}
@@ -344,6 +357,7 @@ function Page({
   balances,
   flow,
   accounts,
+  kept,
   recent: firstRecent,
   review,
   alerts,
@@ -452,6 +466,8 @@ function Page({
                   </Section>
                 )}
                 <Activity
+                  source={source}
+                  kept={kept}
                   cashFlow={
                     review
                       ? cashFlow

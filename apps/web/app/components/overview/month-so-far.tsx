@@ -3,8 +3,10 @@
 import type { components } from "@finance/api-client";
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { amountDirection } from "../transactions/transactions.format";
 import { money } from "./format";
+import { keptIsKnown, type Checks } from "./kept";
 import { unfinishedMonth } from "./period";
 import { BigAmount, Tile } from "./tile";
 
@@ -42,9 +44,18 @@ export function activityScope(
     : `From ${included} of ${total} accounts`;
 }
 
-function Part({ name, amount }: { name: string; amount: string }) {
+function Part({
+  name,
+  amount,
+  waiting = false,
+}: {
+  name: string;
+  amount: string;
+  /** Takes its place already, and says nothing yet. */
+  waiting?: boolean;
+}) {
   return (
-    <div className="flex flex-wrap gap-x-2">
+    <div className={`flex flex-wrap gap-x-2 ${waiting ? "invisible" : ""}`}>
       <dt className="text-muted">{name}</dt>
       <dd className="font-bold">{amount}</dd>
     </div>
@@ -55,14 +66,35 @@ function Part({ name, amount }: { name: string; amount: string }) {
 export function MonthSoFar({
   report,
   scope,
+  checks,
+  kept,
 }: {
   report: CashFlow;
+  checks: Checks;
+  /** Where that was asked for already, and can't change. */
+  kept?: Promise<boolean>;
   /** Which accounts it is from, unless that is all of them. */
   scope: string | null;
 }) {
   const month = report.months.at(-1);
+  const [checked, setChecked] = useState<{ period?: string; known: boolean }>();
+  useEffect(() => {
+    let current = true;
+    const period = report.months.at(-1)?.period;
+    const tell = (known: boolean) => {
+      if (current) setChecked({ period, known });
+    };
+    // What comes with the page is not a whole promise, so nothing can be chained to it.
+    (kept ?? keptIsKnown(report, checks)).then(tell, () => tell(false));
+    return () => {
+      current = false;
+    };
+  }, [report, checks, kept]);
   if (!month || month.spending === null) return null;
-  const { period, spending, income, net, partial } = month;
+  const { period, spending, income, partial } = month;
+  // The last answer stays until the one for a newer report arrives.
+  const waiting = month.net !== null && checked?.period !== period;
+  const net = waiting || checked?.known ? month.net : null;
   const open = unfinishedMonth(report) === period;
   const day = new Date(period + "-01");
   const less = net !== null && amountDirection(net) === "out";
@@ -86,6 +118,7 @@ export function MonthSoFar({
         <Part
           name={less ? "Overspent" : "Kept"}
           amount={money(net && less ? net.replace(/^-/, "") : net)}
+          waiting={waiting}
         />
       </dl>
       <Link

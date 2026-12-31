@@ -727,7 +727,12 @@ it.each([
     expect(html).toContain('data-account="a"');
     expect(html).not.toContain("What you have");
   }
-  expect(timeout.mock.calls).toEqual(Array(5).fill([10000]));
+  // Two more tell whether what was kept in the month can be said.
+  const checks =
+    failed === "/v1/demo/cash-flow"
+      ? []
+      : ["/v1/demo/cash-flow/breakdown?interval=month", "/v1/demo/recaps"];
+  expect(timeout.mock.calls).toEqual(Array(5 + checks.length).fill([10000]));
   expect(
     fetch.mock.calls
       .map(([request]) => {
@@ -737,13 +742,16 @@ it.each([
         return url.pathname + url.search;
       })
       .sort(),
-  ).toEqual([
-    "/v1/demo/accounts",
-    "/v1/demo/alerts",
-    "/v1/demo/cash-flow",
-    "/v1/demo/overview",
-    "/v1/demo/transactions",
-  ]);
+  ).toEqual(
+    [
+      ...checks,
+      "/v1/demo/accounts",
+      "/v1/demo/alerts",
+      "/v1/demo/cash-flow",
+      "/v1/demo/overview",
+      "/v1/demo/transactions",
+    ].sort(),
+  );
 });
 
 it("keeps distinct coverage and older dates with their own values", () => {

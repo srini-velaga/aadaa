@@ -193,7 +193,8 @@ def test_browser_private_reports(
                 "Overview",
                 "$1,500.00",
                 (
-                    "accounts alerts cash-flow categories overview review transactions"
+                    "accounts alerts breakdown cash-flow categories overview"
+                    " recaps review transactions"
                 ).split(),
             ),
         ):

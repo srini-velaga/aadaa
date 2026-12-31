@@ -13,6 +13,7 @@ import {
 import {
   amountDirection,
   effectiveCategory,
+  transactionName,
 } from "../transactions/transactions.format";
 import type {
   TransactionAccountOption,
@@ -50,9 +51,15 @@ export function RecentActivity({
             categories,
             other,
           );
+          const kind = transaction.exclusion?.kind;
+          const names = [transaction, other ?? transaction].map((side) =>
+            transactionName(side, sign),
+          );
+          const name = names.find((each) => each === sign?.label) ?? names[0];
           const about = [
             dayName(transaction.date),
-            rowCategory(transaction, categories, sign) || sign?.label,
+            rowCategory(transaction, categories, sign),
+            sign?.label !== name && sign?.label,
             transaction.status === "pending" && "Pending",
           ].filter((text, index, all) => text && all.indexOf(text) === index);
           const income = amountDirection(transaction.amount) === "in";
@@ -61,11 +68,15 @@ export function RecentActivity({
               <RowContent
                 icon={
                   <CategoryIcon
-                    category={effectiveCategory(transaction)}
+                    category={
+                      kind === "internal_transfer" || kind === "card_payment"
+                        ? "transfer"
+                        : effectiveCategory(transaction)
+                    }
                     categories={categories}
                   />
                 }
-                name={transaction.merchant}
+                name={name}
                 about={about.join(" · ")}
                 amount={
                   <TransactionAmount

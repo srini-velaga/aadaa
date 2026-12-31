@@ -143,6 +143,32 @@ def abroad(conn: Connection) -> None:
     )
 
 
+def ended_early(conn: Connection) -> None:
+    """The file of the latest month stops before its last week."""
+    add(conn, EVERYDAY, "Everyday checking", "checking")
+    last = today().replace(day=1) - timedelta(days=1)
+    earlier = last.replace(day=1) - timedelta(days=1)
+    for day in (
+        earlier.replace(day=2),
+        earlier,
+        last.replace(day=2),
+        last.replace(day=10),
+    ):
+        for name, amount in (("pay", "3000"), ("buy", "-40.25")):
+            record(
+                conn,
+                OWNER,
+                f"{name}-{day}",
+                amount,
+                account_id=EVERYDAY,
+                posted_on=day,
+                merchant=f"Synthetic {name}",
+                provider_category=(
+                    Category.INCOME if name == "pay" else Category.GROCERIES
+                ),
+            )
+
+
 STAGES = {"new": new, "growing": growing, "established": established, "joined": joined}
 TOTALS = {
     "new": "$4,850.50",
@@ -232,6 +258,22 @@ def test_browser_overview_other_currency(
         expect(activity).not_to_contain_text("Everyday checking only")
         month = main.get_by_role("region", name=re.compile(" so far$"))
         expect(month).to_contain_text("Everyday checking only")
+
+
+def test_browser_overview_month_that_ends_early(
+    admin: Engine,  # noqa: F811
+    auth: tuple[PretendAuth, str],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What was kept is left open while the rest of a finished month is missing."""
+    with owner_with(admin, auth[1], monkeypatch, ended_early) as (browser, url):
+        main = open_overview(browser, url, 360).get_by_role("main")
+        last = today().replace(day=1) - timedelta(days=1)
+        month = main.get_by_role("region", name=re.compile(f"^{last:%B %Y}"))
+        expect(month).to_contain_text("$80.50")
+        expect(month).to_contain_text("Income$6,000.00")
+        expect(month).to_contain_text("KeptUnavailable")
+        shot(main.page, "ended-early")
 
 
 @pytest.mark.parametrize("stage", STAGES)

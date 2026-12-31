@@ -276,6 +276,8 @@ def test_browser_overview(demo: Engine) -> None:  # noqa: F811
             expect(tab.get_by_role("region", name="Accounts")).to_be_visible()
             recent = tab.get_by_role("region", name="Recent activity")
             expect(recent).to_be_visible()
+            # The same as on Trends.
+            expect(tab.get_by_role("main")).to_contain_text("Kept$1,516.87")
             expect(tab.get_by_role("button", name="Add account")).to_have_count(0)
             for name in ("Spending", "Cash flow", "Looking ahead", "Alerts"):
                 expect(tab.get_by_role("region", name=name, exact=True)).to_have_count(
