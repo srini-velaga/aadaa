@@ -14,6 +14,8 @@ const COLORS = ["green", "yellow", "blue", "brown"] as const;
 export interface Holding {
   id: string;
   name: string;
+  /** Its name in a sentence, with the accounts where the name alone fits several rows. */
+  label: string;
   amount: ChartAmount;
   share: string | null;
   /** The color of its field, or null when it has none. */
@@ -22,6 +24,7 @@ export interface Holding {
   position: InvestmentsData["positions"][number] | null;
 }
 
+const list = new Intl.ListFormat("en-US");
 export const isPositive = (amount: ChartAmount): amount is string =>
   amount !== null && !amount.startsWith("-") && /[1-9]/.test(amount);
 const note = (share: string) => `${share} of the priced holdings`;
@@ -31,28 +34,38 @@ export function readHoldings({
   currency,
   positions,
   cash: exactCash,
-}: Pick<InvestmentsData, "currency" | "positions" | "cash">) {
+  portfolio,
+}: Pick<InvestmentsData, "currency" | "positions" | "cash" | "portfolio">) {
   const cash = exactCash && roundAmount(exactCash, currency);
+  const open = positions.filter(({ quantity }) => /[1-9]/.test(quantity));
+  const labelOf = ({ name, parts = [] }: (typeof open)[number]) => {
+    const accounts = (portfolio?.accounts ?? []).filter(({ account_id }) =>
+      parts.some((part) => part.account_id === account_id),
+    );
+    return accounts.length > 0 &&
+      open.filter((other) => other.name === name).length > 1
+      ? `${name} in ${list.format(accounts.map((account) => account.name))}`
+      : name;
+  };
   const held = rankByAmount(
-    positions
-      .filter(({ quantity }) => /[1-9]/.test(quantity))
-      .map((position) => ({
-        // One security has several rows where a sum could misstate it.
-        id: `security-${position.security_id}-${position.status}-${position.value?.currency}-${position.quantity.startsWith("-")}`,
-        name: position.name,
-        // A value is quantity times price, so it can miss the reported one by less
-        // than a cent.
-        amount:
-          position.status === "valued" && position.value
-            ? roundAmount(position.value.amount, currency)
-            : null,
-        position,
-      })),
+    open.map((position) => ({
+      // One security has several rows where a sum could misstate it.
+      id: `security-${position.security_id}-${position.status}-${position.value?.currency}-${position.quantity.startsWith("-")}`,
+      name: position.name,
+      label: labelOf(position),
+      // A value is quantity times price, so it can miss the reported one by less
+      // than a cent.
+      amount:
+        position.status === "valued" && position.value
+          ? roundAmount(position.value.amount, currency)
+          : null,
+      position,
+    })),
   );
   const known = held.filter(({ amount }) => amount !== null);
   const rows = [
     ...known,
-    { id: "cash", name: "Cash", amount: cash, position: null },
+    { id: "cash", name: "Cash", label: "Cash", amount: cash, position: null },
     ...held.filter(({ amount }) => amount === null),
   ];
   const shares = sharesOfTotal(
@@ -85,9 +98,9 @@ export function readHoldings({
     // They have no field, and make the other shares larger.
     ...known
       .filter(({ amount }) => !isPositive(amount))
-      .map(({ id, name, amount }) => ({
+      .map(({ id, label, amount }) => ({
         id,
-        name,
+        name: label,
         amount,
         color: "gray" as const,
         note,

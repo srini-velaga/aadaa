@@ -555,6 +555,38 @@ describe("Investments", () => {
     expect(text).not.toContain("What is missing?");
   });
 
+  it("says which part of a holding is not counted", () => {
+    const [bonds] = portfolio.positions.filter(({ name }) => name === "Bonds");
+    const [counted, other] = bonds.parts!;
+    const only = (part: object, status: "valued" | "unpriced") => ({
+      ...{ ...bonds, status, quantity: counted.quantity },
+      parts: [{ ...counted, ...part }],
+    });
+    const show = (second: Partial<typeof bonds>) =>
+      content(
+        render({
+          ...portfolio,
+          positions: [
+            only({}, "valued"),
+            {
+              ...only({ account_id: other.account_id }, "unpriced"),
+              ...second,
+            },
+          ],
+        }),
+      );
+    expect(show({ price: null, value: null })).toContain(
+      "Bonds in Retirement has no price we can use",
+    );
+    expect(
+      show({
+        status: "valued",
+        quantity: "-1",
+        value: { amount: "-60", currency: "USD" },
+      }),
+    ).toContain("Bonds in Retirement is below zero.");
+  });
+
   it("does not call debt missing", () => {
     const text = content(
       render({

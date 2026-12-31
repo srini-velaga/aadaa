@@ -61,10 +61,13 @@ export function unknownCash({ portfolio }: InvestmentsData) {
 
 /** What the shares leave out, each with its reason. */
 function reasons(data: InvestmentsData, holdings: readonly Holding[]) {
-  const names = (status: string) =>
-    holdings
-      .filter(({ position }) => position?.status === status)
-      .map(({ name }) => name);
+  const names = (status: string) => [
+    ...new Set(
+      holdings
+        .filter(({ position }) => position?.status === status)
+        .map(({ label }) => label),
+    ),
+  ];
   const unpriced = names("unpriced");
   const unsupported = names("unsupported");
   return [
