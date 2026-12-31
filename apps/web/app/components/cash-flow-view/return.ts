@@ -5,7 +5,7 @@ import type { Source } from "./requests";
 type Selection = Target & {
   interval: components["schemas"]["Interval"];
   selected: string;
-  section?: "Spending" | "Cash flow" | "Review";
+  section?: "Spending" | "Cash flow";
   /** Where the full screen view was opened, which has no section. */
   from?: string;
   /** The period that it was opened for, which can be another one by now. */

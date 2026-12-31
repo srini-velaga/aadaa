@@ -2608,6 +2608,21 @@ export interface components {
              * @description First day that the comparison leaves out. Within the period before while this one has not ended, so that both have the same days.
              */
             end: string;
+            /**
+             * Income
+             * @description In the same days. Null when an account with income begins too late to compare the two.
+             */
+            income: string | null;
+            /**
+             * Income Change
+             * @description Positive when more came in.
+             */
+            income_change: string | null;
+            /**
+             * Net Change
+             * @description Positive when more was left over.
+             */
+            net_change: string | null;
             /** Period */
             period: string;
             /** Spending */
@@ -2822,6 +2837,11 @@ export interface components {
              * @description Exact decimal string. Null means unknown, not zero.
              */
             income: string | null;
+            /**
+             * Late
+             * @description Accounts with income or spending in it that begin more than a week into it. What they had before is unknown, so its net is not what was kept.
+             */
+            late: components["schemas"]["LateAccount"][];
             /**
              * Net
              * @description Exact decimal string. Null means unknown, not zero.
@@ -4238,6 +4258,20 @@ export interface components {
          * @enum {string}
          */
         Interval: "month" | "quarter" | "year";
+        /** LateAccount */
+        LateAccount: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * First
+             * Format: date
+             * @description The day of its first posted transaction.
+             */
+            first: string;
+        };
         /** LatePay */
         LatePay: {
             /** Amount */

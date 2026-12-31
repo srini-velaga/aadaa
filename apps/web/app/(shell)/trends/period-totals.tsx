@@ -1,4 +1,10 @@
-import { useState, useTransition, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import { CashFlow } from "../../components/overview/cash-flow";
 import type { AccountNames } from "../../components/overview/coverage";
 import {
@@ -20,11 +26,14 @@ export function PeriodTotals({
   flow,
   accounts,
   expand,
+  version,
 }: {
   source: OverviewSource;
   flow: OverviewRequests["flow"];
   accounts: AccountNames;
   expand: ReactNode;
+  /** A new one reads the totals again. */
+  version: number;
 }) {
   const [period, setPeriod] = useState<Period>(YEAR);
   const [changing, start] = useTransition();
@@ -44,6 +53,12 @@ export function PeriodTotals({
       : report;
   }
   const request = useRequest(flow, () => load(period));
+  const read = useRef(version);
+  useEffect(() => {
+    if (read.current === version) return;
+    read.current = version;
+    request.refresh(false);
+  }, [version, request]);
   return (
     <div className="grid gap-4">
       <PeriodChoice

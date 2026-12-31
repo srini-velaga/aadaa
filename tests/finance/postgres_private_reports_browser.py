@@ -565,8 +565,11 @@ def test_browser_follows_a_period(
         detail.get_by_role("button", name="Back", exact=True).click()
         expect(dining).to_be_focused()
         main.get_by_role("button", name="Cash flow", exact=True).click()
-        expect(result).to_contain_text("Q1 2026")
-        expect(result).to_contain_text("$117.00")
+        flow = main.get_by_role("region", name="Cash flow", exact=True)
+        expect(main.get_by_role("combobox", name="Period shown")).to_have_value(
+            "2026-Q1"
+        )
+        expect(flow).to_contain_text("$117.00")
         expect(page).to_have_url(url + "/trends")
 
         # The report reuses the same loader when the failed read is retried.

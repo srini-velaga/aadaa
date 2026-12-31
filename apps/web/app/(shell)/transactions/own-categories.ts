@@ -74,13 +74,15 @@ export function useOwnCategories(
   source: ReturnType<typeof ownCategorySource>,
   initial: Promise<OwnCategory[] | null>,
 ) {
-  const { request, retry, change } = useRequest(initial, source.list);
+  const { request, retry, change, refresh } = useRequest(initial, source.list);
   const own = useAnswer(request);
   return {
     ready: own !== undefined,
     /** Without the names, own categories can't be told apart or chosen. */
     failed: own === null,
     retry,
+    /** Such as after one was added in another tab. */
+    refresh: () => refresh(false),
     categories: withOwn(own ?? []),
     async add(input: NewCategory): Promise<AddCategoryResult> {
       const result = await source.add(input);
