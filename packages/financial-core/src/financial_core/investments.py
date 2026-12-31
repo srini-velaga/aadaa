@@ -1,16 +1,26 @@
-"""Brokerage holdings, their value and allocation. See docs/adr/0008.
+"""Brokerage holdings, their value and allocation. See docs/adr/0008, and 0061 for
+those of several accounts together.
 
 The reported account value is the only figure that belongs in net worth. The
 positions explain that value, so never add the two together.
 """
 
-from dataclasses import dataclass
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Context, Decimal, Inexact, localcontext
 from fractions import Fraction
 from uuid import UUID
 
-from financial_core.accounts import CURRENCIES, Money
+from financial_core.accounts import (
+    CURRENCIES,
+    Account,
+    AccountType,
+    Money,
+    NetWorth,
+    add_exactly,
+    usd_net_worth,
+)
 
 
 def _utc(value: datetime) -> datetime:
@@ -234,3 +244,150 @@ def balance_change(earlier: AccountValue, later: AccountValue) -> BalanceChange:
     if earlier.value is not None and later.value is not None:
         change = later.value - earlier.value
     return BalanceChange(earlier.as_of, later.as_of, change)
+
+
+@dataclass(frozen=True)
+class AccountPosition:
+    """What one account holds of a security, at the time of its own snapshot."""
+
+    account_id: UUID
+    as_of: datetime
+    position: Position
+
+
+@dataclass(frozen=True)
+class CombinedPosition:
+    """The same security in one or more accounts.
+
+    The price is None when there is none, or when the accounts have different ones.
+    The value is the sum of what each account's own price gives.
+    """
+
+    security: Security
+    parts: tuple[AccountPosition, ...]
+    quantity: Decimal
+    price: Money | None
+    value: Money | None
+    share: Fraction | None
+
+
+@dataclass(frozen=True)
+class AccountCash:
+    account_id: UUID
+    as_of: datetime
+    cash: Money
+
+
+@dataclass(frozen=True)
+class CombinedHoldings:
+    """The investment accounts of one owner together, in USD.
+
+    reported is the portfolio's value: every reported balance once. valued sums the
+    priced holdings and cash. It explains that value, and is never added to it.
+    """
+
+    reported: NetWorth
+    valued: Money | None
+    coverage: Fraction | None
+    positions: tuple[CombinedPosition, ...]
+    cash: tuple[AccountCash, ...]
+    cash_total: Money | None
+    cash_share: Fraction | None
+    cash_unavailable: tuple[UUID, ...]
+    holdings_unavailable: tuple[UUID, ...]
+
+
+def _total(values: Iterable[Money]) -> Money | None:
+    total = None
+    for value in values:
+        total = value if total is None else total + value
+    return total
+
+
+def _combine(parts: list[AccountPosition]) -> CombinedPosition:
+    first = parts[0].position
+    quantity = first.quantity
+    for part in parts[1:]:
+        quantity = add_exactly(quantity, part.position.quantity)
+    same = all(part.position.price == first.price for part in parts)
+    return CombinedPosition(
+        # The newest name, as in storage.
+        security=max(parts, key=lambda part: part.as_of).position.security,
+        parts=tuple(parts),
+        quantity=quantity,
+        price=first.price if same else None,
+        # They all have a price in one currency, or none has.
+        value=_total(p.position.value for p in parts if p.position.value is not None),
+        share=None,
+    )
+
+
+def combine_holdings(
+    owner_id: UUID, accounts: Iterable[Account], snapshots: Iterable[HoldingsSnapshot]
+) -> CombinedHoldings:
+    """Add up one owner's active investment accounts, and what they hold.
+
+    Only the ID says that two positions are the same security. Those that a sum could
+    misstate stay apart: a position without a price, one priced in another currency and
+    a short one each keep a row of their own beside the others of that security.
+    """
+    accounts = [account for account in accounts if account.archived_at is None]
+    if any(account.kind != AccountType.INVESTMENT for account in accounts):
+        raise ValueError("Expected investment accounts")
+    reported = usd_net_worth(owner_id, accounts)
+    held: dict[UUID, HoldingsSnapshot] = {}
+    for snapshot in snapshots:
+        if snapshot.owner_id != owner_id or snapshot.account_id in held:
+            raise ValueError("Expected one snapshot per account of a single owner")
+        if not snapshot.complete:
+            raise ValueError("Expected complete holdings")
+        held[snapshot.account_id] = snapshot
+
+    groups: dict[tuple[object, ...], list[AccountPosition]] = {}
+    cash = []
+    cash_unavailable = []
+    holdings_unavailable = []
+    for account in accounts:
+        # No exchange rate is assumed, so nothing of such an account is counted.
+        if account.currency != "USD":
+            continue
+        found = held.get(account.id)
+        if found is None:
+            holdings_unavailable.append(account.id)
+            continue
+        if found.currency != account.currency:
+            raise ValueError("Expected the holdings in the account currency")
+        if found.cash is None:
+            cash_unavailable.append(account.id)
+        else:
+            cash.append(AccountCash(account.id, found.as_of, found.cash))
+        for position in found.positions:
+            currency = position.price.currency if position.price else None
+            key = (position.security.id, currency, position.quantity < 0)
+            part = AccountPosition(account.id, found.as_of, position)
+            groups.setdefault(key, []).append(part)
+
+    positions = [_combine(parts) for parts in groups.values()]
+    cash_total = _total(entry.cash for entry in cash)
+    known = [p.value for p in positions if p.value and p.value.currency == "USD"]
+    valued = _total([*known, *([cash_total] if cash_total else [])])
+    # Shares of a zero or negative total would mislead.
+    base = Fraction(valued.amount) if valued and valued.amount > 0 else None
+
+    def share(value: Money | None) -> Fraction | None:
+        if base is None or value is None or value.currency != "USD":
+            return None
+        return Fraction(value.amount) / base
+
+    return CombinedHoldings(
+        reported=reported,
+        valued=valued,
+        # Without one account's value, the total says nothing about its holdings.
+        coverage=(None if reported.unavailable else _coverage(valued, reported.total)),
+        positions=tuple(replace(p, share=share(p.value)) for p in positions),
+        cash=tuple(cash),
+        cash_total=cash_total,
+        cash_share=share(cash_total),
+        cash_unavailable=tuple(cash_unavailable),
+        holdings_unavailable=tuple(holdings_unavailable),
+    )

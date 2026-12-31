@@ -454,3 +454,125 @@ def test_holdings_api(
                 conn.execute(statement)
     private.dispose()
     private_engine.cache_clear()
+
+
+def test_portfolio_api(
+    admin: Engine,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    token: Callable[..., str],
+) -> None:
+    from fastapi.testclient import TestClient
+    from finance_api import app
+
+    from database.private import private_engine
+    from database.provision_private import provision_private
+
+    command.upgrade(CONFIG, "head")
+    seed(admin)
+    seed_portfolio(admin)
+    retirement, old, abroad, card = (UUID(int=i) for i in (806, 807, 808, 809))
+    monday, tuesday = NOON, NOON + timedelta(days=1)
+    with admin.begin() as conn:
+        owners = invite_two_owners(conn)
+        mine, theirs = owners[1], owners[2]
+        add_brokerage(conn, mine)
+        add_brokerage(conn, theirs)
+        for account in (retirement, old):
+            add_account(conn, mine, account.int, kind="investment")
+        add_account(conn, mine, abroad.int, kind="investment", currency="EUR")
+        add_account(conn, mine, card.int, kind="credit_card")
+
+        def save(owner: UUID, account: UUID, worth: str, currency: str = "USD") -> None:
+            day = date(2026, 3, 1)
+            record_balance(conn, owner, account, currency, Decimal(worth), day)
+
+        save(mine, ACCOUNT, "12000.00")
+        save(mine, retirement, "21000.00")
+        save(mine, old, "5000")
+        save(mine, abroad, "700", "EUR")
+        save(mine, card, "900")
+        save(theirs, ACCOUNT, "77")
+        first = (held(BOND, "30", "60"), held(FUND, "15", None))
+        record_holdings(conn, snapshot(mine, first, cash="600"))
+        second = replace(
+            snapshot(mine, (held(BOND, "40", "60"),), tuesday, "600.00"),
+            account_id=retirement,
+        )
+        record_holdings(conn, second)
+        gone = (held(BOND, "9", "60"),)
+        record_holdings(conn, replace(snapshot(mine, gone), account_id=old))
+        record_holdings(conn, snapshot(theirs, (held(BOND, "1", "77"),), cash=None))
+        conn.execute(
+            sa.update(AccountRow)
+            .where(AccountRow.owner_id == mine, AccountRow.id == old)
+            .values(archived_at=tuesday)
+        )
+    monkeypatch.setenv("PRIVATE_DB_PASSWORD", token_hex(16))
+    monkeypatch.setenv("DEMO_DB_PASSWORD", token_hex(16))
+    provision_private()
+    provision()
+    private_engine.cache_clear()
+
+    with TestClient(app) as client:
+
+        def read(user: int) -> Any:
+            response = client.get(
+                "/v1/portfolio",
+                params={"owner_id": str(owners[3 - user])},
+                headers={"Authorization": "Bearer " + token(user)},
+            )
+            assert response.status_code == 200, response.text
+            assert "no-store" in response.headers["cache-control"]
+            return response.json()
+
+        body = read(1)
+        assert (body["value"], body["currency"]) == ("33000.00", "USD")
+        assert [
+            (a["account_id"], a["status"], a["holdings_as_of"])
+            for a in body["accounts"]
+        ] == [
+            (str(ACCOUNT), "counted", "2026-03-01T12:00:00Z"),
+            (str(retirement), "counted", "2026-03-02T12:00:00Z"),
+            (str(abroad), "unsupported", None),
+        ]
+        bonds, fund = body["positions"]
+        assert (bonds["quantity"], bonds["value"]["amount"]) == ("70", "4200")
+        assert bonds["price"] == {"amount": "60", "currency": "USD"}
+        assert (bonds["status"], bonds["share"]) == ("valued", "0.777778")
+        assert [
+            (part["account_id"], part["as_of"], part["quantity"], part["value"])
+            for part in bonds["parts"]
+        ] == [
+            (
+                str(account),
+                f"{day:%Y-%m-%dT%H:%M:%SZ}",
+                units,
+                {"amount": worth, "currency": "USD"},
+            )
+            for account, day, units, worth in (
+                (ACCOUNT, monday, "30", "1800"),
+                (retirement, tuesday, "40", "2400"),
+            )
+        ]
+        assert (fund["status"], fund["value"], fund["share"]) == (
+            "unpriced",
+            None,
+            None,
+        )
+        cash = body["cash"]
+        assert (cash["amount"], cash["share"]) == ("1200.00", "0.222222")
+        assert [part["amount"] for part in cash["parts"]] == ["600", "600.00"]
+        assert (body["valued"], body["coverage"]) == ("5400.00", "0.163636")
+
+        body = read(2)
+        assert (body["value"], len(body["accounts"])) == ("77", 1)
+        assert [p["quantity"] for p in body["positions"]] == ["1"]
+        assert body["cash"] is None
+        assert body["cash_unavailable"] == [str(ACCOUNT)]
+
+        assert client.get("/v1/portfolio").status_code == 401
+        demo = client.get("/v1/demo/portfolio").json()
+        assert [a["account_id"] for a in demo["accounts"]] == [str(BROKERAGE)]
+        single = client.get(f"/v1/demo/accounts/{BROKERAGE}/holdings").json()
+        assert demo["value"] == single["account_value"]["amount"]
+        assert demo["coverage"] == single["holdings"]["coverage"]

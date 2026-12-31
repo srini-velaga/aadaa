@@ -1,100 +1,206 @@
 "use client";
 
-import { useMemo } from "react";
+import { ChevronDown } from "lucide-react";
+import { type ReactNode, useMemo } from "react";
 import { formatExactAmount, UNAVAILABLE } from "../charts/charts-format";
 import { FieldScene, LoadingScene, SceneFrame } from "../fields/field-scene";
-import { SCENE_NOTE_CLASS } from "../fields/scene-note";
-import { TILE_CLASS } from "../transactions/transactions.styles";
+import { money } from "../overview/format";
 import { formatTransactionDate as date } from "../transactions/transactions.format";
+import { closingDay, dayRange } from "./closing-day";
+import { HoldingsList } from "./holdings-list";
 import type { InvestmentsData, InvestmentsProps } from "./investments.types";
+import { readNotes } from "./notes";
 import { type Holding, readHoldings } from "./parts";
-import { PositionsTile } from "./positions";
-import { PricedTile } from "./priced";
 
 export type { InvestmentsData, InvestmentsProps } from "./investments.types";
 
-/** What the holdings are, or why there is nothing to list. */
+/** Why there is nothing to list. */
 function emptyText(data: InvestmentsData, holdings: readonly Holding[]) {
-  if (!data.holdingsAsOf)
-    return "Holdings are unknown. No complete snapshot has been reported.";
+  if (!data.holdingsAsOf) {
+    const from = data.portfolio
+      ? "These accounts have"
+      : data.institution
+        ? `${data.institution} reported`
+        : "This account has";
+    return data.accountValue === null
+      ? "Holdings are unknown. No complete list has been reported."
+      : `${from} a balance without a list of holdings. The full balance is counted.`;
+  }
   if (holdings.length > 1) return null;
   if (data.cash === null)
     return "No positions were reported. Cash was not reported.";
   if (/[1-9]/.test(data.cash)) return null;
-  return `This account holds nothing. There are no positions and cash is ${formatExactAmount(data.cash, data.currency, "en-US") ?? UNAVAILABLE}.`;
+  const cash = `cash is ${formatExactAmount(data.cash, data.currency, "en-US") ?? UNAVAILABLE}.`;
+  // Another account can have a balance without a list, which is named above.
+  return data.portfolio
+    ? `No positions were reported, and ${cash}`
+    : `This account holds nothing. There are no positions and ${cash}`;
+}
+
+/** Who reported the value, and of which day it is. */
+function Source({ data }: { data: InvestmentsData }) {
+  const { portfolio, institution, accountAsOf, accountValue } = data;
+  if (portfolio) {
+    const counted = portfolio.accounts.filter(
+      ({ status }) => status === "counted",
+    );
+    const all = portfolio.accounts.length;
+    const days = counted.flatMap(({ account_value }) =>
+      account_value ? account_value.as_of : [],
+    );
+    return (
+      <>
+        {counted.length < all ? `${counted.length} of ${all}` : all} accounts ·
+        Reported balances
+        {days.length > 0 && ` · ${dayRange(days)}`}
+      </>
+    );
+  }
+  if (!accountAsOf || accountValue === null)
+    return "The account value was not reported";
+  return (
+    <>
+      {institution ? `Reported by ${institution}` : "Reported account value"} ·{" "}
+      <time dateTime={accountAsOf}>{date(accountAsOf)}</time>
+    </>
+  );
+}
+
+/** What the picture covers, where it is not all of the value above it. */
+function scopeOf(
+  data: InvestmentsData,
+  holdings: readonly Holding[],
+  drawn: readonly Holding[],
+  { valued, whole }: ReturnType<typeof readNotes>,
+  inline: boolean,
+) {
+  if (!data.holdingsAsOf || holdings.length === 0) return [];
+  const unpriced = holdings.filter(
+    ({ position }) => position && position.status !== "valued",
+  ).length;
+  const chart = drawn.length > 1 && !inline;
+  if (whole) return drawn.length === 1 ? [`100% in ${drawn[0].name}`] : [];
+  return [
+    unpriced > 0 &&
+      `${unpriced} ${unpriced === 1 ? "holding has" : "holdings have"} no price we can use.`,
+    valued !== null &&
+      (chart
+        ? `The chart covers ${money(valued, data.currency)} of priced holdings.`
+        : `${money(valued, data.currency)} has a price.`),
+  ].filter((text) => typeof text === "string");
 }
 
 function Holdings({
   name,
   data,
-  beside,
-  inline,
+  inline = false,
+  between,
 }: {
   name: string;
   data: InvestmentsData;
-  beside: boolean;
   inline?: boolean;
+  between?: ReactNode;
 }) {
-  const { holdings, fields, below } = useMemo(() => readHoldings(data), [data]);
-  const { currency, accountValue, accountAsOf, holdingsAsOf } = data;
+  const { holdings, fields, notes, scope } = useMemo(() => {
+    const { holdings, fields, below } = readHoldings(data);
+    const notes = readNotes(data, holdings, below);
+    const drawn = holdings.filter(
+      ({ amount }) => amount !== null && /^[^-]*[1-9]/.test(amount),
+    );
+    return {
+      holdings,
+      // One part alone would be a picture of nothing.
+      fields: drawn.length > 1 ? fields : [],
+      notes,
+      scope: scopeOf(data, holdings, drawn, notes, inline),
+    };
+  }, [data, inline]);
+  const { currency, accountValue, holdingsAsOf, portfolio } = data;
   const empty = emptyText(data, holdings);
+  const known = holdingsAsOf !== null && empty === null;
+  const visible = [...notes.leftOut, ...scope];
   return (
     <div className="grid grid-cols-1 gap-4 wrap-anywhere">
       {!inline && (
         <FieldScene
-          size="high"
-          title={name}
+          size="low"
+          sky
+          title={`${name} value`}
           amount={accountValue}
           currency={currency}
           note={
-            accountAsOf ? (
-              <>
-                Reported account value,{" "}
-                <time dateTime={accountAsOf}>{date(accountAsOf)}</time>
-              </>
-            ) : (
-              "The account value was not reported"
-            )
+            <>
+              <Source data={data} />
+              {visible.length > 0 && (
+                <span className="mt-2 block text-sm">{visible.join(" ")}</span>
+              )}
+            </>
           }
           fields={fields}
           label={`Holdings in ${name}`}
+          band={
+            fields.length > 0 && (
+              <div className="flex flex-wrap justify-between gap-x-4 bg-hill px-5 pt-1 pb-3.5 text-sm font-semibold text-on-hill sm:px-8">
+                <span>
+                  {notes.whole ? "Allocation" : "Shares of priced holdings"}
+                </span>
+                <span>
+                  {notes.whole
+                    ? fields.some(({ id }) => id === "cash") && "Including cash"
+                    : money(notes.valued, currency)}
+                </span>
+              </div>
+            )
+          }
         />
       )}
-      <p
-        className={
-          inline
-            ? "text-sm text-muted"
-            : SCENE_NOTE_CLASS[beside ? "beside" : "below"]
-        }
-      >
-        {holdingsAsOf ? (
-          <>
-            Positions and cash as of{" "}
-            <time dateTime={holdingsAsOf}>{date(holdingsAsOf)}</time>, in{" "}
-            {currency}
-          </>
-        ) : (
-          `In ${currency}`
-        )}
-      </p>
-      {empty ? (
-        <p className={inline ? undefined : TILE_CLASS}>{empty}</p>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <PositionsTile
-            inline={inline}
-            holdings={holdings}
-            currency={currency}
-          />
-          <PricedTile
-            inline={inline}
-            holdings={holdings}
-            below={below}
-            accountValue={accountValue}
-            currency={currency}
-          />
-        </div>
+      {inline && known && visible.length > 0 && (
+        <p className="text-sm text-muted">{visible.join(" ")}</p>
       )}
+      {known && notes.details.length > 0 && (
+        <details
+          className={`group text-sm leading-6 ${inline ? "rounded-2xl bg-page" : "rounded-[1.25rem] bg-caution text-warning"}`}
+        >
+          <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-3 rounded-[1.25rem] px-5 py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
+            {notes.differs ? "Why do the amounts differ?" : "What is missing?"}
+            <ChevronDown
+              size={18}
+              aria-hidden
+              className="shrink-0 group-open:rotate-180"
+            />
+          </summary>
+          <div className="max-w-prose space-y-2 px-5 pb-4">
+            {notes.details.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+          </div>
+        </details>
+      )}
+      {between}
+      <HoldingsList
+        inline={inline}
+        holdings={holdings}
+        data={data}
+        note={
+          holdingsAsOf && (
+            <>
+              As of{" "}
+              {portfolio ? (
+                dayRange(
+                  portfolio.accounts.flatMap(({ holdings_as_of, status }) =>
+                    holdings_as_of && status !== "unsupported"
+                      ? closingDay(holdings_as_of)
+                      : [],
+                  ),
+                )
+              ) : (
+                <time dateTime={holdingsAsOf}>{date(holdingsAsOf)}</time>
+              )}
+            </>
+          )
+        }
+        empty={empty}
+      />
     </div>
   );
 }
@@ -102,10 +208,10 @@ function Holdings({
 export function Investments(props: InvestmentsProps) {
   switch (props.state) {
     case "loading":
-      return <LoadingScene size="high" name="investments" />;
+      return <LoadingScene size="low" sky name="investments" />;
     case "failed":
       return (
-        <SceneFrame size="high">
+        <SceneFrame size="low" sky>
           <p role="alert">Investments could not be loaded.</p>
         </SceneFrame>
       );
@@ -117,7 +223,7 @@ export function Investments(props: InvestmentsProps) {
           inline={props.inline}
           name={props.name}
           data={props.data}
-          beside={props.beside ?? false}
+          between={props.between}
         />
       );
   }

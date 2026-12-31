@@ -3,6 +3,7 @@
 See ADRs 0008 and 0010, and 0025 for those that come from a provider.
 """
 
+from collections import defaultdict
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,6 +22,7 @@ from financial_core.investments import (
 )
 from sqlalchemy import Connection, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
 
 from database.ledger import lock_ledger
 from database.models import (
@@ -277,17 +279,35 @@ def load_holdings(
     conn: Connection, owner_id: UUID, account_id: UUID, as_of: datetime | None = None
 ) -> HoldingsSnapshot | None:
     """Load the latest holdings, or those of one instant. None means unknown."""
-    mine = (
-        HoldingSnapshotRow.owner_id == owner_id,
-        HoldingSnapshotRow.account_id == account_id,
-    )
+    found = load_all_holdings(conn, owner_id, [account_id], as_of)
+    return found.get(account_id)
+
+
+def load_all_holdings(
+    conn: Connection,
+    owner_id: UUID,
+    account_ids: Collection[UUID],
+    as_of: datetime | None = None,
+) -> dict[UUID, HoldingsSnapshot]:
+    """Load the same for several accounts. One that is not in it is unknown.
+
+    It is one statement, because holdings can move to another account in between and
+    would then be in both.
+    """
+    newest = aliased(HoldingSnapshotRow)
     instant = (
-        select(sa.func.max(HoldingSnapshotRow.as_of)).where(*mine).scalar_subquery()
+        select(sa.func.max(newest.as_of))
+        .where(
+            newest.owner_id == owner_id,
+            newest.account_id == HoldingSnapshotRow.account_id,
+        )
+        .scalar_subquery()
         if as_of is None
         else as_of
     )
     rows = conn.execute(
         select(
+            HoldingSnapshotRow.account_id,
             HoldingSnapshotRow.as_of,
             HoldingSnapshotRow.currency,
             HoldingSnapshotRow.cash,
@@ -313,27 +333,36 @@ def load_holdings(
                 SecurityRow.id == HoldingRow.security_id,
             ),
         )
-        .where(*mine, HoldingSnapshotRow.as_of == instant)
+        .where(
+            HoldingSnapshotRow.owner_id == owner_id,
+            HoldingSnapshotRow.account_id.in_(account_ids),
+            HoldingSnapshotRow.as_of == instant,
+        )
         .order_by(SecurityRow.name, SecurityRow.id)
-    ).all()
-    if not rows:
-        return None
-    head = rows[0]
-    return HoldingsSnapshot(
-        owner_id=owner_id,
-        account_id=account_id,
-        as_of=head.as_of,
-        currency=head.currency,
-        positions=tuple(
-            Position(
-                Security(row.security_id, row.name, row.symbol),
-                row.quantity,
-                None if row.price is None else Money(row.price, row.price_currency),
-            )
-            for row in rows
-            # An account that holds nothing still has its one snapshot row.
-            if row.security_id is not None
-        ),
-        cash=None if head.cash is None else Money(head.cash, head.currency),
-        complete=True,
     )
+    by_account = defaultdict(list)
+    for row in rows:
+        by_account[row.account_id].append(row)
+    return {
+        account_id: HoldingsSnapshot(
+            owner_id=owner_id,
+            account_id=account_id,
+            as_of=held[0].as_of,
+            currency=held[0].currency,
+            positions=tuple(
+                Position(
+                    Security(row.security_id, row.name, row.symbol),
+                    row.quantity,
+                    None if row.price is None else Money(row.price, row.price_currency),
+                )
+                for row in held
+                # An account that holds nothing still has its one snapshot row.
+                if row.security_id is not None
+            ),
+            cash=None
+            if held[0].cash is None
+            else Money(held[0].cash, held[0].currency),
+            complete=True,
+        )
+        for account_id, held in by_account.items()
+    }

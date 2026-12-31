@@ -1,10 +1,12 @@
-import type {
-  HoldingsNotice,
-  InvestmentsSource,
-} from "../../components/investments/accounts";
+import {
+  type HoldingsNotice,
+  type InvestmentsSource,
+  reporter,
+  startOn,
+} from "../../components/investments/source";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
-import { readHoldings } from "./holdings";
+import { readHoldings, readPortfolio } from "./holdings";
 import { bankName } from "../accounts/bank-status";
 import { type Bank, isOver } from "../accounts/bank-state";
 
@@ -70,10 +72,16 @@ function missing(
 }
 
 /** Reads the signed-in owner's investments from the browser. */
-export function privateSource(session: Session): InvestmentsSource {
+export function privateSource(
+  session: Session,
+  /** The account to open. */
+  asked?: string,
+): InvestmentsSource {
   const loadHoldings = (id: string) => readHoldings(session, id);
+  const loadPortfolio = () => readPortfolio(session);
   return {
     loadHoldings,
+    loadPortfolio,
     async loadInvestments() {
       const reading = readPrivate(session, (api, options) =>
         api.GET("/v1/accounts", options),
@@ -94,12 +102,17 @@ export function privateSource(session: Session): InvestmentsSource {
         ({ kind, archived_at }) => kind === "investment" && !archived_at,
       );
       return {
-        accounts: investments.map(({ id, name }) => ({
-          id,
-          name,
-          holdings: loadHoldings(id),
-          notice: noticeFor(id),
-        })),
+        accounts: investments.map(
+          ({ id, name, institution_name, source, currency, balance }) => ({
+            id,
+            name,
+            institution: reporter(institution_name, source),
+            currency,
+            balance: balance?.amount ?? null,
+            notice: noticeFor(id),
+          }),
+        ),
+        start: startOn(investments, asked, { loadHoldings, loadPortfolio }),
         notice: banks.then((rows) =>
           missing(rows, new Set(investments.map(({ id }) => id))),
         ),

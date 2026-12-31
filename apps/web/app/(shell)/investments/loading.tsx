@@ -1,10 +1,12 @@
-import { LoadingInvestments } from "../../components/investments/accounts";
-import { PageTitle } from "../../components/shell";
+import {
+  InvestmentsTitle,
+  LoadingInvestments,
+} from "../../components/investments/accounts";
 
 export default function Loading() {
   return (
     <>
-      <PageTitle inMenu={false}>Investments</PageTitle>
+      <InvestmentsTitle />
       <LoadingInvestments announce={false} />
     </>
   );

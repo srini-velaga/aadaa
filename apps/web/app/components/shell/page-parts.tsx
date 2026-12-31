@@ -3,11 +3,14 @@ import { ICON_CLASS, TILE_CLASS } from "../transactions/transactions.styles";
 
 export function PageTitle({
   inMenu = true,
+  beside,
   withButton = false,
   children,
 }: {
   /** The menu marks the page on a phone, so there the title is only spoken. */
   inMenu?: boolean;
+  /** On its line, and below it where there is no room. */
+  beside?: React.ReactNode;
   /** Shares its line with a button of the page, so it is on a phone too. */
   withButton?: boolean;
   children: React.ReactNode;
@@ -21,12 +24,15 @@ export function PageTitle({
       </div>
     );
   return (
-    <div className={inMenu ? "h-5 sm:h-auto sm:pt-6 sm:pb-5" : "pt-6 pb-5"}>
+    <div
+      className={`${inMenu ? "h-5 sm:h-auto sm:pt-6 sm:pb-5" : "pt-6 pb-5"} ${beside ? "flex flex-wrap items-center justify-between gap-x-4 gap-y-3" : ""}`}
+    >
       <h1
-        className={`text-[2rem] leading-10 wrap-anywhere font-extrabold tracking-tight ${inMenu ? "max-sm:sr-only" : ""}`}
+        className={`text-[2rem] leading-10 wrap-anywhere font-extrabold tracking-tight ${inMenu ? "max-sm:sr-only" : ""} ${beside ? "max-sm:text-[1.625rem]" : ""}`}
       >
         {children}
       </h1>
+      {beside}
     </div>
   );
 }

@@ -107,7 +107,7 @@ def test_keyboard_allocation_and_scenarios(page: Page) -> None:
     expect(chart).to_have_attribute("aria-valuenow", "2")
     expect(page.locator(".scene")).to_contain_text("Birch Solar$50.00")
     scenario.focus()
-    page.keyboard.press("s")
+    page.keyboard.type("still")
     expect(page.get_by_text("Loading investments…")).to_be_visible()
     expect(scenario).to_be_focused()
     scenario.select_option(label="Nothing recorded")
@@ -121,18 +121,42 @@ def test_keyboard_allocation_and_scenarios(page: Page) -> None:
 
 def test_mobile_partial_and_unknown_values(page: Page) -> None:
     page.set_viewport_size(MOBILE)
-    expect(page.get_by_text("$400.00 of the $500.00", exact=False)).to_be_visible()
-    rows = page.get_by_role("row")
+    main = page.get_by_role("main")
+    expect(main).to_contain_text("The chart covers $400.00 of priced holdings.")
+    rows = page.get_by_role("region", name="Holdings").get_by_role("listitem")
     expect(rows.filter(has_text="Institutional Class")).to_be_visible()
     note = rows.filter(has_text="Cedar Bond")
     expect(note).to_contain_text("Unpriced")
-    expect(note.get_by_role("cell", name="Unavailable")).to_have_count(3)
-    expect(page.get_by_text("Price as of")).to_have_count(0)
     expect(rows.filter(has_text="Sold Fund")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
     scenario = page.get_by_label("Preview scenario")
     scenario.select_option(label="Negative cash")
     expect(rows.filter(has_text="Cash")).to_contain_text("-$100.00")
     scenario.select_option(label="Unknown account value")
+    page.get_by_text("What is missing?").click()
     expect(page.get_by_text("cover is unknown", exact=False)).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 360
+
+
+def test_large_text_and_empty_pictures(page: Page) -> None:
+    page.set_viewport_size(ViewportSize(width=320, height=800))
+    page.add_style_tag(content="html { font-size: 200% }")
+    scenario = page.get_by_label("Preview scenario")
+    scene = page.locator(".scene")
+    for name, text, fields in (
+        ("Several accounts", "$33,000.00", 6),
+        ("Missing price", "$12,000.00", 4),
+        ("Single holding", "100% in US stocks", 0),
+        ("Balance only", "$12,000.00", 0),
+    ):
+        scenario.select_option(label=name)
+        expect(scene).to_contain_text(text)
+        expect(scene.locator("[data-part=field]")).to_have_count(fields)
+        expect(scene.locator(".hills-sun")).to_have_count(1)
+        expect(scene.locator(".hills-birds path")).to_have_count(2)
+        for row in page.locator("main li summary").all():
+            row.press("Enter")
+            # Of the row, because the scenario picker of this page is wider.
+            assert row.evaluate("row => row.scrollWidth <= row.clientWidth"), name
+            title = row.locator(".font-semibold").first.bounding_box()
+            assert title and title["width"] >= 60, name

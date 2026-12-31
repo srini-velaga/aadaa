@@ -107,7 +107,6 @@ function Details({
       {open.holdings && (
         <InvestmentAccount
           inline
-          alone
           account={{ name, holdings: open.holdings }}
           load={() => source.loadHoldings(id)}
         />

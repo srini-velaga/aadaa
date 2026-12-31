@@ -1,0 +1,186 @@
+import {
+  addAmounts,
+  coverageOfAccount,
+  roundAmount,
+  toPlotNumber,
+} from "../charts/charts-format";
+import { money } from "../overview/format";
+import { closingDay, dayRange } from "./closing-day";
+import type { InvestmentsData, PortfolioAccount } from "./investments.types";
+import type { Holding } from "./parts";
+
+const MAX_NAMES = 3;
+const list = new Intl.ListFormat("en-US");
+
+/** Starts a sentence about them, with the verb that fits. */
+function about(names: readonly string[], one: string, many: string) {
+  const shown = names.slice(0, MAX_NAMES);
+  const more = names.length - shown.length;
+  return `${list.format(more > 0 ? [...shown, `${more} more`] : shown)} ${names.length === 1 ? one : many}`;
+}
+
+/** The accounts that the total or the list leaves out. Never fold these away. */
+function leftOut({ portfolio }: InvestmentsData) {
+  if (!portfolio) return [];
+  const names = (left: (account: PortfolioAccount) => boolean) =>
+    portfolio.accounts.filter(left).map(({ name }) => name);
+  const unknown = names(({ status }) => status === "no_value");
+  const abroad = names(({ status }) => status === "unsupported");
+  const unlisted = names(
+    ({ status, holdings_as_of }) =>
+      status !== "unsupported" && holdings_as_of === null,
+  );
+  return [
+    unknown.length > 0 &&
+      about(
+        unknown,
+        "has no reported value, so the total leaves it out.",
+        "have no reported value, so the total leaves them out.",
+      ),
+    abroad.length > 0 &&
+      about(
+        abroad,
+        "is in another currency, so it is left out here.",
+        "are in another currency, so they are left out here.",
+      ),
+    unlisted.length > 0 &&
+      about(unlisted, "has no list of holdings.", "have no lists of holdings."),
+  ];
+}
+
+/** What the shares leave out, each with its reason. */
+function reasons(
+  data: InvestmentsData,
+  holdings: readonly Holding[],
+  below: readonly string[],
+) {
+  const names = (status: string) =>
+    holdings
+      .filter(({ position }) => position?.status === status)
+      .map(({ name }) => name);
+  const unpriced = names("unpriced");
+  const unsupported = names("unsupported");
+  const accounts = data.portfolio?.accounts ?? [];
+  const noCash = accounts
+    .filter(({ account_id }) =>
+      data.portfolio?.cashUnavailable.includes(account_id),
+    )
+    .map(({ name }) => name);
+  return [
+    unpriced.length > 0 &&
+      about(
+        unpriced,
+        "has no price we can use, so it is not in the shares.",
+        "have no price we can use, so they are not in the shares.",
+      ),
+    unsupported.length > 0 &&
+      about(
+        unsupported,
+        "is priced in another currency, so it is not in the shares.",
+        "are priced in another currency, so they are not in the shares.",
+      ),
+    noCash.length > 0
+      ? about(noCash, "did not report its cash.", "did not report their cash.")
+      : !data.portfolio &&
+        data.cash === null &&
+        "Cash was not reported, so it is not in the shares.",
+    holdings.some(({ amount }) => amount !== null) &&
+      holdings.every(({ share }) => share === null) &&
+      "Shares are left out because the known values do not add up to more than zero.",
+    below.length > 0 &&
+      about(
+        below,
+        "is below zero. It has no field, and the other shares are larger for it.",
+        "are below zero. They have no field, and the other shares are larger for them.",
+      ),
+  ];
+}
+
+/** It explains a difference, and is no gap by itself. */
+function apart({ portfolio }: InvestmentsData) {
+  const listed = (portfolio?.accounts ?? []).flatMap(
+    ({ status, holdings_as_of }) =>
+      status !== "unsupported" && holdings_as_of
+        ? closingDay(holdings_as_of)
+        : [],
+  );
+  return [
+    new Set(listed).size > 1 &&
+      `The holdings are from different days, ${dayRange(listed)}.`,
+  ];
+}
+
+const texts = (found: readonly (string | false)[]) =>
+  found.filter((text) => typeof text === "string");
+
+/**
+ * What there is of it, in cents. Each account reports its value in cents, so its parts are
+ * rounded one by one too. Rounding their sum could miss a cent that no account misses.
+ */
+function reported(
+  { amount, position }: Holding,
+  { portfolio, currency }: InvestmentsData,
+) {
+  if (amount === null) return [];
+  if (!portfolio) return amount;
+  const values = position
+    ? (position.parts ?? []).map(({ value }) => value?.amount)
+    : portfolio.cash.map((part) => part.amount);
+  return values.flatMap((value) =>
+    value ? (roundAmount(value, currency) ?? []) : [],
+  );
+}
+
+/** How much of the reported value the shares explain, and what is missing. */
+export function readNotes(
+  data: InvestmentsData,
+  holdings: readonly Holding[],
+  below: readonly string[],
+) {
+  const { currency } = data;
+  const known = holdings.flatMap((holding) => reported(holding, data));
+  const valued = known.length > 0 ? addAmounts(known) : null;
+  // The amounts are in cents, so this has to be too, or equal ones would differ.
+  const value = data.accountValue && roundAmount(data.accountValue, currency);
+  const covered =
+    data.portfolio?.accounts.some(({ status }) => status === "no_value") ===
+    true
+      ? null
+      : coverageOfAccount(known, value, "en-US");
+  const over =
+    covered !== null && toPlotNumber(valued ?? "0")! > toPlotNumber(value)!;
+  const missing = texts(reasons(data, holdings, below));
+  const out = texts(leftOut(data));
+  const whole = covered === "100.0%" && missing.length + out.length === 0;
+  const gap =
+    covered && valued && !over && covered !== "100.0%"
+      ? addAmounts([
+          value!,
+          valued.startsWith("-") ? valued.slice(1) : `-${valued}`,
+        ])
+      : null;
+  return {
+    /** Cash and priced holdings together. */
+    valued,
+    /** Whether the shares are of everything that was reported. */
+    whole,
+    leftOut: out,
+    differs: over || gap !== null,
+    details: whole
+      ? []
+      : [
+          covered === null
+            ? "How much of the reported value these holdings cover is unknown."
+            : over
+              ? `${money(valued, currency)} has a price, more than the ${money(value, currency)} that was reported.`
+              : `${money(valued ?? "0", currency)} of the ${money(value, currency)} that was reported has a price, which is ${covered}.`,
+          ...missing,
+          ...texts(apart(data)),
+          ...(gap
+            ? [
+                `The ${money(gap, currency)} between them is not an estimate of what is missing. The value is reported on its own, and can be from another time.`,
+              ]
+            : []),
+        ],
+  };
+}

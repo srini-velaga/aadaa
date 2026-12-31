@@ -37,7 +37,8 @@ export function readHoldings({
     positions
       .filter(({ quantity }) => /[1-9]/.test(quantity))
       .map((position) => ({
-        id: "security-" + position.security_id,
+        // One security has several rows where a sum could misstate it.
+        id: `security-${position.security_id}-${position.status}-${position.value?.currency}-${position.quantity.startsWith("-")}`,
         name: position.name,
         // A value is quantity times price, so it can miss the reported one by less
         // than a cent.
