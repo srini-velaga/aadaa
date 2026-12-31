@@ -15,7 +15,7 @@ one that says that updates run again. The errors were made up.
 | aadaa API error | A request to any other service failed on our side | At most every 12 hours |
 | aadaa browser error | A page failed in the browser of someone who is signed in | At most every 12 hours |
 
-A bank that wants a new sign-in sends no email. The Accounts page asks for it.
+A bank that wants a new sign-in sends no email. Overview asks for it.
 
 ## Set it up
 

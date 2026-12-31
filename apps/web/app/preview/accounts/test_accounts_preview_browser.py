@@ -1,4 +1,4 @@
-"""Exercise the built Accounts route with a delayed synthetic API response."""
+"""Exercise the accounts of the built Overview with a delayed synthetic API response."""
 
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,7 +46,7 @@ def test_accounts_preview_browser() -> None:
                 browser = playwright.chromium.launch()
                 page = browser.new_page(viewport={"width": 360, "height": 800})
                 page.goto(url + "/accounts", wait_until="commit")
-                main = page.get_by_role("main")
+                main = page.get_by_role("dialog", name="Accounts")
                 loading = main.get_by_text("Loading accounts…", exact=True)
                 expect(loading).to_be_visible()
                 ready.set()
@@ -60,7 +60,7 @@ def test_accounts_preview_browser() -> None:
                 assert page.evaluate(
                     "document.documentElement.scrollWidth <= innerWidth"
                 )
-                main.get_by_role("button", name="Try again: Totals").focus()
+                main.get_by_role("button", name="Close").focus()
                 page.keyboard.press("Tab")
                 link = main.get_by_role("link", name="View investments", exact=True)
                 expect(link).to_be_focused()

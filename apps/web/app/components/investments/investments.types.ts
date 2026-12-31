@@ -32,8 +32,6 @@ export type InvestmentsProps =
       /** Of the account, or “Portfolio” for all of them. */
       name: string;
       data: InvestmentsData;
-      /** Without the scene, below an account's row on Overview. */
-      inline?: boolean;
       /** Stands between the scene and the list. */
       between?: ReactNode;
     };

@@ -128,7 +128,7 @@ function Balances({
       {rewards !== null && (
         <li>
           <Figure
-            href="/accounts"
+            href="/overview#accounts"
             label="Card rewards"
             note="Estimated"
             amount={`About ${money(rewards)}`}

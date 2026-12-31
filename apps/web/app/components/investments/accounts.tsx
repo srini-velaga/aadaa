@@ -63,7 +63,7 @@ function NoticeBox({ notice }: { notice: HoldingsNotice }) {
         <p>{notice.text}</p>
         {notice.atBanks ? (
           <Link
-            href="/accounts"
+            href="/overview#accounts"
             className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             See your banks
@@ -120,7 +120,6 @@ export function LoadingInvestments({ announce }: { announce?: boolean }) {
 }
 
 export function InvestmentAccount({
-  inline = false,
   account: { name, institution, holdings, notice },
   load,
 }: {
@@ -131,7 +130,6 @@ export function InvestmentAccount({
     notice?: PendingNotice;
   };
   load: () => Holdings;
-  inline?: boolean;
 }) {
   return (
     <section aria-label={name} className="grid grid-cols-1 gap-4">
@@ -140,26 +138,19 @@ export function InvestmentAccount({
         {...useRequest(holdings, load)}
         name={`Holdings for ${name}`}
         fallback={
-          inline ? (
-            <p className="min-h-32" role="status">
-              Loading holdings…
-            </p>
-          ) : (
-            <LoadingScene
-              size="low"
-              sky
-              title={`${name} value`}
-              name={`holdings for ${name}`}
-            />
-          )
+          <LoadingScene
+            size="low"
+            sky
+            title={`${name} value`}
+            name={`holdings for ${name}`}
+          />
         }
-        failureWrapper={inline ? undefined : FailedScene}
+        failureWrapper={FailedScene}
       >
         {(report) => (
           <Investments
             state="ready"
             name={name}
-            inline={inline}
             data={{
               currency: report.currency,
               accountValue: report.account_value?.amount ?? null,
@@ -500,7 +491,7 @@ export function InvestmentAccounts({
                       Add one with its value to see it here.
                     </span>
                     <Link
-                      href="/accounts"
+                      href="/overview#add-account"
                       className="inline-flex min-h-11 items-center font-medium text-action underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
                     >
                       Add an investment account

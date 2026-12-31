@@ -1,8 +1,6 @@
 import { it, expect, vi } from "vitest";
 import { loadRewards } from "../../accounts";
-import { quarter } from "../../(shell)/accounts/handover";
 import { rewardsSource } from "../../(shell)/accounts/rewards";
-import { privateSource } from "../../(shell)/overview/private";
 import type { Session } from "../../session/session";
 import { alert } from "../../preview/card-rewards/fixtures";
 import { quarterLink, readQuarter, type Entry } from "./model";
@@ -125,29 +123,18 @@ it("never sends a queued save from an earlier session", async () => {
   await Promise.all([...requests, load(), products()]);
   for (const call of [POST, GET, DELETE]) expect(call).not.toHaveBeenCalled();
 });
-it("passes the private quarter once to the same session", () => {
-  const { session, snapshot } = setup();
-  const send = privateSource(session).openQuarter!;
-  expect(quarterLink(alert, true)).toBe("/accounts");
-  send(alert);
-  expect(quarter.take(session)).toEqual(alert);
-  expect(quarter.take(session)).toBeUndefined();
-  send(alert);
-  quarter.drop();
-  expect(quarter.take(session)).toBeUndefined();
-  send(alert);
-  snapshot.sessionId = "other";
-  expect(quarter.take(session)).toBeUndefined();
-  send(alert);
-  expect(quarter.take(session)).toBeUndefined();
+it("keeps the private quarter out of the address", () => {
+  expect(quarterLink(alert, true)).toBe("/overview#accounts");
 });
 it("checks the whole demo address before opening a form", () => {
   const card = "00000000-0000-0000-0000-000000000067";
   const href = quarterLink({ ...alert, account_id: card }, false);
   expect(href).toBe(
-    "/accounts?card=" + card + "&rate=5&from=2027-01-01&until=2027-03-31",
+    "/overview?card=" +
+      card +
+      "&rate=5&from=2027-01-01&until=2027-03-31#accounts",
   );
-  const params = new URLSearchParams(href.split("?")[1]);
+  const params = new URL(href, "https://example.com").searchParams;
   expect(readQuarter(params)).toEqual({
     account_id: card,
     rate: "5",

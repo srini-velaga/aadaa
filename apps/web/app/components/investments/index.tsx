@@ -105,12 +105,10 @@ function scopeOf(
 function Holdings({
   name,
   data: exact,
-  inline = false,
   between,
 }: {
   name: string;
   data: InvestmentsData;
-  inline?: boolean;
   between?: ReactNode;
 }) {
   const { data, holdings, fields, notes, scope } = useMemo(() => {
@@ -125,55 +123,48 @@ function Holdings({
       holdings,
       fields: shown,
       notes,
-      scope: scopeOf(data, holdings, drawn, notes, shown.length > 0 && !inline),
+      scope: scopeOf(data, holdings, drawn, notes, shown.length > 0),
     };
-  }, [exact, inline]);
+  }, [exact]);
   const { currency, accountValue, holdingsAsOf, portfolio } = data;
   const empty = emptyText(data, holdings);
   const known = holdingsAsOf !== null && empty === null;
   const visible = [...notes.leftOut, ...scope];
   return (
     <div className="grid grid-cols-1 gap-4 wrap-anywhere">
-      {!inline && (
-        <FieldScene
-          size="low"
-          sky
-          title={`${name} value`}
-          amount={accountValue}
-          currency={currency}
-          note={
-            <>
-              <Source data={data} />
-              {visible.length > 0 && (
-                <span className="mt-2 block text-sm">{visible.join(" ")}</span>
-              )}
-            </>
-          }
-          fields={fields}
-          label={`Holdings in ${name}`}
-          band={
-            fields.length > 0 && (
-              <div className="flex flex-wrap justify-between gap-x-4 bg-hill px-5 pt-1 pb-3.5 text-sm font-semibold text-on-hill sm:px-8">
-                <span>
-                  {notes.whole ? "Allocation" : "Shares of priced holdings"}
-                </span>
-                <span>
-                  {notes.whole
-                    ? fields.some(({ id }) => id === "cash") && "Including cash"
-                    : money(notes.valued, currency)}
-                </span>
-              </div>
-            )
-          }
-        />
-      )}
-      {inline && known && visible.length > 0 && (
-        <p className="text-sm text-muted">{visible.join(" ")}</p>
-      )}
+      <FieldScene
+        size="low"
+        sky
+        title={`${name} value`}
+        amount={accountValue}
+        currency={currency}
+        note={
+          <>
+            <Source data={data} />
+            {visible.length > 0 && (
+              <span className="mt-2 block text-sm">{visible.join(" ")}</span>
+            )}
+          </>
+        }
+        fields={fields}
+        label={`Holdings in ${name}`}
+        band={
+          fields.length > 0 && (
+            <div className="flex flex-wrap justify-between gap-x-4 bg-hill px-5 pt-1 pb-3.5 text-sm font-semibold text-on-hill sm:px-8">
+              <span>
+                {notes.whole ? "Allocation" : "Shares of priced holdings"}
+              </span>
+              <span>
+                {notes.whole
+                  ? fields.some(({ id }) => id === "cash") && "Including cash"
+                  : money(notes.valued, currency)}
+              </span>
+            </div>
+          )
+        }
+      />
       {known && notes.details.length > 0 && (
-        <details
-          className={`group text-sm leading-6 ${inline ? "rounded-2xl bg-page" : "rounded-[1.25rem] bg-caution text-warning"}`}
-        >
+        <details className="group rounded-[1.25rem] bg-caution text-sm leading-6 text-warning">
           <summary className="flex min-h-13 cursor-pointer list-none items-center justify-between gap-3 rounded-[1.25rem] px-5 py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
             {notes.question}
             <ChevronDown
@@ -191,7 +182,6 @@ function Holdings({
       )}
       {between}
       <HoldingsList
-        inline={inline}
         holdings={holdings}
         data={data}
         note={
@@ -232,12 +222,7 @@ export function Investments(props: InvestmentsProps) {
       return <h2 className="text-2xl font-bold">No holdings yet</h2>;
     case "ready":
       return (
-        <Holdings
-          inline={props.inline}
-          name={props.name}
-          data={props.data}
-          between={props.between}
-        />
+        <Holdings name={props.name} data={props.data} between={props.between} />
       );
   }
 }

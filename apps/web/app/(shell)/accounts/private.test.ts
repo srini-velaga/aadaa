@@ -422,4 +422,17 @@ it("does not let an older read open an account that was archived since", async (
   // One that began later knows better, because an answer may have opened it again.
   s.GET.mockResolvedValueOnce(ok([account]));
   expect(await s.loadAccounts()).toMatchObject([{ archivedAt: null }]);
+
+  // The same goes for one that was archived and then restored here.
+  s.GET.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(ok([archived]));
+      }),
+  );
+  s.POST.mockResolvedValueOnce(ok(account));
+  const old = s.loadAccounts();
+  await s.onRestoreAccount!({ accountId: "a" });
+  finish();
+  expect(await old).toMatchObject([{ archivedAt: null }]);
 });

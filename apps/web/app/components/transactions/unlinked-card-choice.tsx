@@ -93,7 +93,10 @@ export function UnlinkedCardChoice({
                 : `Count ${countPayments(card.payments)} as spending`}
           </button>
           {card.counted ? null : (
-            <Link href="/accounts" className={SECONDARY_BUTTON_CLASS}>
+            <Link
+              href="/overview#add-account"
+              className={SECONDARY_BUTTON_CLASS}
+            >
               Link this card
             </Link>
           )}

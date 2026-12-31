@@ -36,6 +36,7 @@ export function ConnectBank({
   banks,
   back,
   onBusy,
+  onQuestion,
   onDuplicate,
   onUnsure,
   onConnected,
@@ -48,6 +49,8 @@ export function ConnectBank({
   /** Stands above the title. */
   back: ReactNode;
   onBusy: (busy: boolean) => void;
+  /** Whether a sign-in waits for an answer, which would be lost with this. */
+  onQuestion: (open: boolean) => void;
   /** Reads the banks again, because the page may not know the one that exists. */
   onDuplicate: () => Promise<unknown>;
   onUnsure: () => void;
@@ -83,6 +86,12 @@ export function ConnectBank({
   useEffect(() => {
     if (message || question) answerRef.current?.focus();
   }, [message, question]);
+
+  const asking = question !== null;
+  useEffect(() => {
+    onQuestion(asking);
+    return () => onQuestion(false);
+  }, [asking, onQuestion]);
 
   async function run(work: Promise<Connected>) {
     setMessage(null);
@@ -191,7 +200,7 @@ export function ConnectBank({
             onClick={onClose}
             className={SECONDARY_BUTTON_CLASS}
           >
-            Close
+            Check later
           </button>
         </div>
       ) : question ? (

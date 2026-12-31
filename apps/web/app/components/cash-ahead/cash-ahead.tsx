@@ -101,7 +101,7 @@ function NoAccount() {
   return (
     <p className="text-sm text-muted">
       Add a checking, savings or cash account to see what it will hold.{" "}
-      <Link href="/accounts" prefetch={false} className={linkClass}>
+      <Link href="/overview#add-account" prefetch={false} className={linkClass}>
         Add an account
       </Link>
     </p>
@@ -425,7 +425,11 @@ function Ahead({
           <p className="text-sm text-muted">
             {withheldText(current)}{" "}
             {current.withheld !== "currency" && (
-              <Link href="/accounts" prefetch={false} className={linkClass}>
+              <Link
+                href="/overview#accounts"
+                prefetch={false}
+                className={linkClass}
+              >
                 Open Accounts
               </Link>
             )}

@@ -81,4 +81,4 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
                 ).to_contain_text("above usual")
                 expect(
                     main.get_by_role("region", name="Accounts", exact=True)
-                ).to_have_count(0)
+                ).to_be_visible()

@@ -219,10 +219,10 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(scene.get_by_role("heading", name="Net worth", exact=True)).to_be_visible()
     expect(scene).to_contain_text("Net worthLoading net worth…")
     expect(scene).not_to_contain_text("$")
-    for name in ("net worth", "alerts", "questions", "accounts"):
-        status = main.get_by_role("status").filter(has_text=f"Loading {name}…")
-        expect(status).to_have_count(1)
-    height = scene.evaluate("el => el.offsetHeight")
+    status = main.get_by_role("status").filter(has_text="Loading")
+    expect(status).to_have_count(1)
+    # What is below waits until the height of the summary is known.
+    expect(main.locator("[data-tile]")).to_have_count(0)
     gates["overview"].set()
     balances = main.get_by_role("region", name="Balances", exact=True)
     amount = balances.locator(".scene").locator(".figure").first
@@ -234,17 +234,21 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     if width == 1440:
         expect(amount).to_have_css("animation-duration", "0.2s")
     expect(amount).to_have_css("transform", "none")
+    for name in ("alerts", "questions", "accounts", "this month", "recent activity"):
+        expect(status.filter(has_text=f"Loading {name}…")).to_have_count(1)
     gates["cash-flow"].set()
     expect(main.get_by_text("Loading questions…")).to_have_count(0)
     gates["alerts"].set()
     expect(main.get_by_text("Loading alerts…")).to_have_count(0)
     gates["accounts"].set()
     expect(balances).to_contain_text("Accounts: Synthetic savings")
-    expect(main.locator("[data-tile]")).to_have_count(1)
-    expect(main.locator("[data-tile]")).to_have_attribute("data-tile", "Cash")
+    gates["transactions"].set()
+    expect(main.get_by_role("list", name="Recent activity")).to_be_visible()
+    tiles = main.locator("[data-tile]")
+    expect(tiles).to_have_count(3)
+    expect(tiles.first).to_have_attribute("data-tile", "Accounts")
     expect(main.get_by_text("View all alerts")).to_have_count(0)
     expect(main.get_by_role("region", name="Outstanding actions")).to_have_count(0)
-    assert scene.evaluate("el => el.offsetHeight") == height
     assert_stable_layout(page)
 
 
@@ -379,9 +383,7 @@ def test_alert_without_cash_flow_or_names(
     gates["down_cash-flow"] = Event()
     page.goto("/overview", wait_until="networkidle")
     main = page.get_by_role("main")
-    expect(
-        main.get_by_role("button", name="Try again: Questions to review")
-    ).to_be_visible()
+    expect(main.get_by_role("button", name="Try again: This month")).to_be_visible()
     expect(main).not_to_contain_text("Synthetic savings")
     expect(main.get_by_role("button", name="Try again: Accounts")).to_be_visible()
     main.get_by_text("View all alerts").click()
@@ -389,8 +391,6 @@ def test_alert_without_cash_flow_or_names(
         "href", "/trends#cash-flow"
     )
     del gates["down_cash-flow"]
-    main.get_by_role("button", name="Try again: Questions to review").click()
-    expect(main.get_by_text("Questions to review could not be loaded.")).to_have_count(
-        0
-    )
+    main.get_by_role("button", name="Try again: This month").click()
+    expect(main.get_by_text("This month could not be loaded.")).to_have_count(0)
     expect(main.get_by_role("link", name="Paycheck arrived")).to_be_visible()

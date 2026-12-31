@@ -668,25 +668,6 @@ describe("Investments", () => {
     );
   });
 
-  it("speaks of no chart where there is none", () => {
-    const whole = renderToStaticMarkup(
-      <Investments inline state="ready" name="Brokerage" data={brokerage} />,
-    );
-    expect(content(whole)).not.toContain("100% in");
-    const text = content(
-      renderToStaticMarkup(
-        <Investments
-          inline
-          state="ready"
-          name="Brokerage"
-          data={missingPrice}
-        />,
-      ),
-    );
-    expect(text).toContain("$10,800.00 has a price.");
-    expect(text).not.toContain("The chart covers");
-  });
-
   it("keeps each account's price and day where they differ", () => {
     const [stocks, abroad, bonds] = portfolio.positions;
     const [here, there] = bonds.parts!;

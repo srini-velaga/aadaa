@@ -276,13 +276,11 @@ function Row({
 
 /** Every position once and the cash, with the exact figures behind the fields. */
 export function HoldingsList({
-  inline,
   holdings,
   data,
   note,
   empty,
 }: {
-  inline?: boolean;
   holdings: readonly Holding[];
   data: InvestmentsData;
   /** What the shares are of, and from which day. */
@@ -292,7 +290,7 @@ export function HoldingsList({
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={inline ? "min-w-0" : TILE_CLASS}>
+    <section aria-labelledby={id} className={TILE_CLASS}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4">
         <h3 id={id} className="text-xl font-bold tracking-tight">
           Holdings

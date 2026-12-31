@@ -54,6 +54,14 @@ Entries stay and remain readable. Keeping the time, not a flag, lets a later
 history view decide which days the account still counted. Storage accepts new
 entries for an archived account. The API decides whether to allow them.
 
+The owner can take it back ([RKI-249](https://linear.app/rkive15/issue/RKI-249)).
+`POST /v1/accounts/{account_id}/restore` clears `archived_at`, so the account counts again on
+every day since its first balance, as if it was never archived. The history then has no gap
+that looks like money lost and found again. Its entries never changed, and its last balance
+keeps its own date. The [activity log](0031-activity-log.md) has both steps. An account that a
+bank's account continues can't be restored this way, because the money would count twice. The
+answer about the two can still change.
+
 If a bank's account turns out to be a typed-in one, that one is archived and counts until the
 bank's first balance ([0034](0034-typed-in-accounts-at-a-bank.md)).
 

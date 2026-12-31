@@ -1,5 +1,5 @@
 import type { components } from "@finance/api-client";
-import Link from "next/link";
+import { AccountsLink } from "../accounts/sheet-state";
 import type { ReactNode } from "react";
 import { formatTimestamp } from "../account-format";
 import {
@@ -26,12 +26,9 @@ export function PossibleCopies({ warnings }: Pick<Report, "warnings">) {
   return (
     <div className="rounded-2xl border border-warning bg-caution px-4 py-3 text-sm leading-6 text-warning">
       <p>{copies.message}</p>
-      <Link
-        href="/accounts"
-        className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-      >
-        Answer the question on Accounts
-      </Link>
+      <AccountsLink className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">
+        Answer the question
+      </AccountsLink>
     </div>
   );
 }
@@ -61,10 +58,13 @@ export function coverageText({
 export function Coverage({
   report,
   accounts,
+  summary = coverageText(report),
   children,
 }: {
   report: Report;
   accounts: AccountNames;
+  /** What it says while it is closed. */
+  summary?: string;
   /** What else there is to know, before the rest. */
   children?: ReactNode;
 }) {
@@ -73,7 +73,7 @@ export function Coverage({
   return (
     <details className="text-sm leading-6 text-muted open:space-y-1">
       <summary className="min-h-11 cursor-pointer rounded-md py-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-        {coverageText(report)}
+        {summary}
       </summary>
       {children}
       {oldest && <p>Oldest included balance {date(oldest)}</p>}

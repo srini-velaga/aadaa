@@ -106,7 +106,7 @@ def test_browser_all_investments(
         sign_in(page, next(iter(USERS)))
         page.goto(url + "/overview")
         main = page.get_by_role("main")
-        main.get_by_role("link", name="View investments").click()
+        main.get_by_role("link", name="All investments").click()
 
         together = main.get_by_role("region", name="All investments", exact=True)
         # React keeps what failed in the page, hidden, while it tries again.

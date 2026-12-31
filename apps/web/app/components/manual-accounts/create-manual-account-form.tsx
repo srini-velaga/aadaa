@@ -274,11 +274,11 @@ export function CreateManualAccountForm({
         ref={formRef}
         onSubmit={handleSubmit}
         noValidate
-        className="mt-5 space-y-5"
+        className="@container mt-5 space-y-5"
       >
         <fieldset
           disabled={busy}
-          className="grid min-w-0 grid-cols-1 items-start gap-5 lg:grid-cols-2 lg:gap-8"
+          className="grid min-w-0 grid-cols-1 items-start gap-5 @3xl:grid-cols-2 @3xl:gap-8"
         >
           <div className="min-w-0 space-y-5">
             <fieldset>

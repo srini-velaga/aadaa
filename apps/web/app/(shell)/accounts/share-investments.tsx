@@ -170,7 +170,7 @@ export function ShareInvestments({
             onClick={onClose}
             className={SECONDARY_BUTTON_CLASS}
           >
-            Close
+            Check later
           </button>
         </div>
       ) : null}

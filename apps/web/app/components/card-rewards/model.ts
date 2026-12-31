@@ -184,8 +184,8 @@ export function quarterLink(
   privateVisit: boolean,
 ) {
   return privateVisit
-    ? "/accounts"
-    : "/accounts?" + new URLSearchParams({ card, rate, from, until });
+    ? "/overview#accounts"
+    : `/overview?${new URLSearchParams({ card, rate, from, until })}#accounts`;
 }
 export function readQuarter(params: URLSearchParams): Quarter | undefined {
   const account_id = params.get("card") ?? "",
