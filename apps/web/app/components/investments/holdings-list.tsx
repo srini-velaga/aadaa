@@ -158,7 +158,7 @@ function Details({
             </Line>
             <Line label="Price per unit">
               {price ??
-                (several && position.status === "valued"
+                (several && position.status !== "unpriced"
                   ? "Differs by account"
                   : UNAVAILABLE)}
             </Line>

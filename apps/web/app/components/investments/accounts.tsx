@@ -319,6 +319,8 @@ function Views({
     },
     [source, forgetFailed],
   );
+  // What Next.js keeps in an entry. It loads the page again for one without it.
+  const routed = useRef<object | null>(null);
   const entryOf = useCallback(
     (id: string | null): Entry => ({
       investment: accounts.findIndex((account) => account.id === id) + 1,
@@ -331,18 +333,32 @@ function Views({
       if (window.location.pathname !== PAGE) return;
       const place = state?.investment;
       // "Skip to main content" makes an entry too. It is of the view that was open.
-      if (place === undefined && window.location.hash)
-        return window.history.replaceState(entryOf(shown.current), "");
+      if (place === undefined && window.location.hash) {
+        if (routed.current)
+          window.history.replaceState(
+            { ...routed.current, ...entryOf(shown.current) },
+            "",
+          );
+        return;
+      }
       // With one account left there is no view of all of them together.
       if (place === undefined || accounts.length === 1) return show(start.id);
       const id = accounts[place - 1]?.id ?? null;
       show(checkOf(id) === state?.check ? id : null);
     }
-    const back = (event: PopStateEvent) => restore(event.state);
+    const back = (event: PopStateEvent) => {
+      routed.current = event.state ?? routed.current;
+      restore(event.state);
+    };
+    // Next.js writes it after the first effects.
+    const first = setTimeout(() => (routed.current ??= window.history.state));
     if (window.history.state?.investment !== undefined)
       queueMicrotask(() => restore(window.history.state));
     window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
+    return () => {
+      clearTimeout(first);
+      window.removeEventListener("popstate", back);
+    };
   }, [accounts, entryOf, show, start]);
 
   const picker = useRef<HTMLSelectElement>(null);
@@ -353,6 +369,7 @@ function Views({
       "",
       signedIn || id === null ? PAGE : `${PAGE}?account_id=${id}`,
     );
+    routed.current = window.history.state;
     show(id);
     // The card that was pressed is gone.
     picker.current?.focus({ preventScroll: true });

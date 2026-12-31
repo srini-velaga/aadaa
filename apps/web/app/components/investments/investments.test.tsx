@@ -416,6 +416,15 @@ describe("Investments", () => {
     expect(text).not.toContain("No complete list");
   });
 
+  it("counts no balance in another currency", () => {
+    const listless = { ...brokerage, holdingsAsOf: null, positions: [] };
+    const counted = "The full balance is counted.";
+    expect(content(render(listless))).toContain(counted);
+    expect(content(render({ ...listless, currency: "EUR" }))).not.toContain(
+      counted,
+    );
+  });
+
   it("does not call cash a part of an unknown value", () => {
     const html = render({ ...brokerage, accountValue: null });
     expect(details(html, "Cash")).not.toContain("part of the reported value");

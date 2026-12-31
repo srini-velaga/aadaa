@@ -162,8 +162,11 @@ def test_browser_all_investments(
         picker.select_option(label="All investments")
         expect(scene).to_contain_text("$33,000.00")
         assert page.url == url + "/investments"
+        page.evaluate("window.sameDocument = true")
         page.go_back()
         expect(retirement).to_contain_text("$21,000.00")
+        page.wait_for_timeout(500)
+        assert page.evaluate("window.sameDocument === true")
         page.go_forward()
         expect(scene).to_contain_text("$33,000.00")
 
