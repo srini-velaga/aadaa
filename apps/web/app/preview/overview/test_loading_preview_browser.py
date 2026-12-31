@@ -307,9 +307,12 @@ def test_new_account(
 
 
 @pytest.mark.parametrize("width", [1280, 360])
-@pytest.mark.parametrize("failed", ["looking-ahead", "recurring-payments"])
+@pytest.mark.parametrize(
+    ("failed", "name"),
+    [("looking-ahead", "Estimate"), ("recurring-payments", "Scheduled bills")],
+)
 def test_one_failed_request(
-    page: Page, gates: dict[str, Event], width: int, failed: str
+    page: Page, gates: dict[str, Event], width: int, failed: str, name: str
 ) -> None:
     page.set_viewport_size({"width": width, "height": 900})
     gates[f"fail_{failed}"] = Event()
@@ -323,13 +326,15 @@ def test_one_failed_request(
     height = tile.evaluate("el => el.offsetHeight")
     for gate in gates.values():
         gate.set()
-    again = main.get_by_role("button", name="Try again: Estimate")
+    again = main.get_by_role("button", name=f"Try again: {name}")
     expect(again).to_be_visible()
-    assert tile.evaluate("el => el.offsetHeight") == height
+    if name == "Estimate":
+        assert tile.evaluate("el => el.offsetHeight") == height
     # The others stay.
     expect(main.get_by_role("button", name="Try again")).to_have_count(1)
     again.click()
     expect(main.get_by_role("heading", name="Estimated January costs")).to_be_visible()
+    expect(main).to_contain_text("No scheduled bills in the next 30 days.")
     expect(again).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
