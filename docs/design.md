@@ -313,7 +313,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `ink` | Main text, focus outlines | Fading important figures |
 | `ivory` | Labels on dark fills, the transaction details window | New backgrounds, text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
-| `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
+| `mint` | Backgrounds, decorative hills, income bars and short labels on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links | Income series |
 | `muted` | Supporting text, placeholders, input borders | Text on mint |
 | `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |

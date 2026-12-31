@@ -54,7 +54,9 @@ it("detects planted colors including Tailwind modifiers and ignores links and en
 it("keeps literal colors out of app sources including tests", () => {
   expect(sources.filter((path) => hasColor(read(path)))).toEqual([]);
 });
-it("reserves mint for backgrounds, landscape hills and marks on ink", () => {
+it("reserves mint for backgrounds, landscape hills and what is on ink", () => {
+  // The tokens that say “on ink” are only for dark surfaces.
+  const allowed = new Set(["bg-mint", "on-ink-mint", "text-on-ink-mint"]);
   const landscapes = new Set([
     join("app", "preview", "auth", "preview-client.tsx"),
   ]);
@@ -68,7 +70,7 @@ it("reserves mint for backgrounds, landscape hills and marks on ink", () => {
       path === join("app", "components", "cash-flow-view", "model.ts");
     const utilities = remaining.match(/[\w-]+-mint\b/g) ?? [];
     return (
-      utilities.some((name) => name !== "bg-mint" && name !== "on-ink-mint") ||
+      utilities.some((name) => !allowed.has(name)) ||
       (!onInk && /\bpalette\.mint\b/.test(remaining))
     );
   });
@@ -304,6 +306,10 @@ it.each(appearances)(
     }
   },
 );
+it.each(appearances)("keeps mint text on ink at 4.5:1 in %s", (_, p) => {
+  for (const surface of [p.night, p["on-ink-panel"], p["on-ink-raised"]])
+    expect(contrast(p["on-ink-mint"], surface)).toBeGreaterThanOrEqual(4.5);
+});
 it.each(appearances)(
   "keeps the marks of the scenes and the ink tile at 3:1 in %s",
   (_, p) => {
