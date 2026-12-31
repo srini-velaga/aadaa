@@ -1,7 +1,7 @@
 """What made a month different from the one before. See ADR 0053."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -19,7 +19,7 @@ from financial_core.breakdown import (
     vendors,
 )
 from financial_core.category_rules import is_number
-from financial_core.ledger import Category
+from financial_core.ledger import Category, Transaction
 from financial_core.recurring import NO_PAYEE
 from financial_core.schedules import HOW_PAID, MONTHS
 
@@ -169,9 +169,13 @@ def _shared(party: Vendor) -> str | None:
         # Some begin with the number of the store.
         [list(dropwhile(lambda word: not _letters(word), text)) for text in texts]
     )
-    while found and found[-1].casefold() in ("to", "from"):
-        found.pop()
-    return " ".join(found) or None
+    return " ".join(_without_to(found)) or None
+
+
+def _without_to(words: list[str]) -> list[str]:
+    while words and words[-1].casefold() in ("to", "from"):
+        words = words[:-1]
+    return words
 
 
 def _start(texts: list[list[str]]) -> list[str]:
@@ -189,9 +193,46 @@ def _words(text: str | None) -> list[str]:
     return [word for word in apart.split() if re.search(r"\w", word)]
 
 
-def _name(party: Vendor) -> str | None:
+def name_of(party: Vendor) -> str | None:
     """Who it is, or None where its text only says how it was paid."""
-    text = _shared(party) or ""
+    return _named(_shared(party) or "")
+
+
+def name_from_all(rows: Sequence[Transaction]) -> str | None:
+    """As above, from every row of one party with the newest first.
+
+    A bank can write a reference before the name, as in "POS 1204 MAPLE MARKET",
+    so what follows one counts too. "CAFE12" can be the name itself and is no reference.
+    """
+    texts = [_words(row.merchant) for row in rows]
+    if all(text == texts[0] for text in texts):
+        return _named(rows[0].merchant or "")
+    # Only some of them can say "to", which is no reason to tell them apart.
+    plain = [[w for w in text if w.casefold() not in ("to", "from")] for text in texts]
+    return _common(texts) or _common(plain)
+
+
+def _common(texts: list[list[str]]) -> str | None:
+    start = _start(texts)
+    # A number that is in all of them is part of the name, as in "MOTEL 6".
+    shared = set.intersection(*(set(text[len(start) :]) for text in texts))
+    rest = [
+        [
+            word
+            for word in text[len(start) :]
+            if word in shared or not _is_reference(word)
+        ]
+        for text in texts
+    ]
+    return _named(" ".join(_without_to([*start, *_start(rest)])))
+
+
+def _is_reference(word: str) -> bool:
+    letters = sum(map(str.isalpha, word))
+    return not letters or (letters < 3 and is_number(word))
+
+
+def _named(text: str) -> str | None:
     words = _letters(" ".join(_without_numbers(text)) or text)
     if not words:
         # A longer number is that of a check. "7-11" is a shop.
@@ -215,7 +256,7 @@ def _letters(text: str | None) -> tuple[str, ...]:
 
 
 def _most(change: Money, parties: list[Vendor]) -> Party | None:
-    names = [_name(party) for party in parties]
+    names = [name_of(party) for party in parties]
     # What has no name could belong to any of the others.
     if not change.amount or None in names:
         return None

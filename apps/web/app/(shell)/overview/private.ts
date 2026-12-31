@@ -3,6 +3,7 @@ import type { AlertList } from "../../components/overview/alert-model";
 import { investment, payment } from "../accounts/handover";
 import { firstMonth, thisMonth, YEAR } from "../../components/overview/period";
 import type { OverviewSource } from "../../components/overview/reports";
+import { orNoMerchants } from "../../components/spending/merchants-answer";
 import { readPrivate } from "../../session/read";
 import type { Session } from "../../session/session";
 import { handOver } from "../transactions/handover";
@@ -83,6 +84,16 @@ export function privateSource(session: Session): OverviewSource {
           ...options,
           params: { query: { period, category } },
         }),
+      ),
+    loadMerchants: (period) =>
+      readPrivate(session, (api, options) =>
+        orNoMerchants(
+          period,
+          api.GET("/v1/cash-flow/merchants", {
+            ...options,
+            params: { query: { period } },
+          }),
+        ),
       ),
     loadOverview: (range) =>
       readPrivate(session, (api, options) =>

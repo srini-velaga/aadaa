@@ -13,6 +13,7 @@ app = import_module("finance_api").app
 authorized = import_module("finance_api.auth").authorized
 OVERVIEW, CASH_FLOW = "/v1/overview", "/v1/cash-flow"
 BREAKDOWN, VENDORS = f"{CASH_FLOW}/breakdown", f"{CASH_FLOW}/vendors"
+MERCHANTS = f"{CASH_FLOW}/merchants"
 PACE, RECAPS = f"{CASH_FLOW}/pace", "/v1/recaps"
 
 
@@ -46,6 +47,8 @@ def client() -> Iterator[TestClient]:
         (CASH_FLOW, "owner_id=2", "owner_id"),
         (BREAKDOWN, "interval=week", "interval"),
         (BREAKDOWN, "start=2026-01", "start"),
+        (MERCHANTS, "", "period"),
+        (MERCHANTS, "period=2026-13", "period"),
         (VENDORS, "category=dining", "period"),
         (VENDORS, "period=2026-01", "category"),
         (VENDORS, "period=2026-13&category=dining", "period"),
@@ -103,7 +106,7 @@ def test_the_first_supported_day_has_a_day_before_it(client: TestClient) -> None
 
 
 @pytest.mark.parametrize(
-    "path", [OVERVIEW, CASH_FLOW, BREAKDOWN, VENDORS, PACE, RECAPS]
+    "path", [OVERVIEW, CASH_FLOW, BREAKDOWN, VENDORS, MERCHANTS, PACE, RECAPS]
 )
 def test_sign_in_is_required(token: Callable[..., str], path: str) -> None:
     client = TestClient(app)
@@ -124,6 +127,7 @@ def test_sign_in_is_required(token: Callable[..., str], path: str) -> None:
         "/v1/demo/recurring-payments",
         "/v1/demo/looking-ahead",
         "/v1/demo/cash-flow/vendors?period=2025&category=dining",
+        "/v1/demo/cash-flow/merchants?period=2025",
     ],
 )
 def test_demo_without_a_login_is_unavailable(

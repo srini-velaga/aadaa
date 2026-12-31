@@ -12,7 +12,8 @@ type Schema = components["schemas"];
 type Report = Schema["Overview"] | Schema["CashFlow"];
 
 /** Null when the names are not known. */
-export type AccountNames = readonly TransactionAccountOption[] | null;
+export type AccountNames =
+  readonly (TransactionAccountOption & { kind?: string })[] | null;
 
 /** The owner's own choice to leave transactions out is not a problem with the data. */
 export function isProblem({ code }: { code: string }) {

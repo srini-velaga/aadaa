@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { categories } from "../../(shell)/transactions/filters";
 import { breakdown, own } from "../../preview/cash-flow/fixtures";
 import { CategoryList } from "../category-list";
-import { Summary } from "./index";
+import { PeriodSummary } from "../spending/history";
 import type { Period } from "./model";
 import { RankedSpending } from "./ranked";
 
@@ -48,7 +48,14 @@ it.each(["0", "-1"])("omits shares for a total of %s", (amount) => {
 it("keeps a gap distinct from zero", () => {
   const p = breakdown("empty", "month").periods.at(-1)!;
   expect(list(p)).toContain("No transactions");
-  const html = renderToStaticMarkup(<Summary period={p} />);
-  expect(html).toContain("Unavailable");
+  const html = renderToStaticMarkup(
+    <PeriodSummary
+      period={p}
+      asOf="2026-02-01T00:00:00Z"
+      missing={[]}
+      accounts={null}
+    />,
+  );
+  expect(html).toContain("No transactions");
   expect(html).not.toContain("$0");
 });

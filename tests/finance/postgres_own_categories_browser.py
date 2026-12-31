@@ -109,8 +109,9 @@ def test_browser_own_categories(
 
         # Rolling totals name it and lead to its transactions.
         page.goto(url + "/trends")
+        page.get_by_role("button", name="History", exact=True).click()
         page.get_by_text("Period totals", exact=True).click()
-        spending = page.get_by_role("region", name="Spending")
+        spending = page.get_by_role("region", name="Spending", exact=True)
         expect(spending.get_by_role("link", name="Pets")).to_contain_text("$120.00")
         shot("trends-desktop", 1700)
         spending.get_by_role("link", name="Pets").click()
@@ -128,6 +129,7 @@ def test_browser_own_categories(
             page.get_by_role("button", name="Try again: Your own").click()
             expect(failed).to_have_count(0)
             if path == "trends":
+                page.get_by_role("button", name="History", exact=True).click()
                 page.get_by_text("Period totals", exact=True).click()
             expect(
                 page.get_by_text("Pets").locator("visible=true").first

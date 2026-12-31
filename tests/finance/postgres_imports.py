@@ -709,9 +709,10 @@ def test_the_demo_works_without_this_migration(
     schema = app.openapi()["paths"]
     paths = [path for path in schema if path.startswith("/v1/demo/")]
     assert "/v1/demo/transactions" in paths and "/v1/demo/overview" in paths
-    # Only this one needs to know what to look for.
+    # Only these need to know what to look for.
     needed = {
-        "/v1/demo/cash-flow/vendors": {"period": "2025-12", "category": "transport"}
+        "/v1/demo/cash-flow/vendors": {"period": "2025-12", "category": "transport"},
+        "/v1/demo/cash-flow/merchants": {"period": "2025-12"},
     }
     with TestClient(app) as client:
         for path in paths:
