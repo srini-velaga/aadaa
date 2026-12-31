@@ -145,7 +145,7 @@ The [first visit](../apps/web/app/components/overview/first-visit.tsx) is a stat
 - Someone without an account or a bank sees “Welcome to aadaa” over a landscape without data, and the three ways to add an account at once. When no bank can be connected, that way says why and the others stay. Accounts or banks that load, fail or wait for an answer never look like a first visit.
 - “Maybe later” leaves “Nothing here yet” with “Add account”. That is remembered in the tab's memory only, until the page is loaded again or someone signs out, so nothing more is stored about anyone.
 - A bank that has just connected says “Harbor Bank connected” and that the first balances are on the way. Its rows say “Updating…”. Each balance shows as soon as it is here, and “Rewards Card balance pending” names what is still missing. People can leave meanwhile.
-- A file brings transactions without a balance: “Imported spending” and “No balance supplied” in the scene, and “Balance unknown” in the row. Spending is never called a balance or net worth.
+- A file brings transactions without a balance: “Imported spending” and “No balance supplied” in the scene, and “Balance unknown” in the row. When an account is left out, for example because of its currency, the line names the accounts it is from. Spending is never called a balance or net worth.
 - One account that has no history yet names its own figure, such as “Cash balance” or “Credit card balance owed”, with “Updated by hand · Today” when a person typed it.
 - Nothing here depends on how old the sign-up is. As soon as the usual Overview has something to say, it shows.
 

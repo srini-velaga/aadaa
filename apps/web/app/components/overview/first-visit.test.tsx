@@ -138,7 +138,12 @@ it("knows which accounts still wait for their bank", () => {
   expect(isArriving(account("a", { source: "manual" }), undefined)).toBe(false);
 });
 
-const flow = { total: { spending: "53.60" } } as unknown as Props["flow"];
+const spent = (included: number, ...unsupported: string[]) =>
+  ({
+    total: { spending: "53.60" },
+    coverage: { included, unavailable: [], unsupported },
+  }) as unknown as Props["flow"];
+const flow = spent(1);
 const purchase = (amount: string, currency = "USD") =>
   ({ amount, currency }) as NonNullable<Props["latest"]>[number];
 
@@ -150,6 +155,17 @@ it("never calls imported purchases a balance", () => {
   expect(html).toContain("2 transactions · No balance supplied");
   expect(html).not.toMatch(/net worth/i);
   expect(show({ accounts })).toBe(USUAL);
+});
+
+it("says whose spending it is while another currency is left out", () => {
+  const accounts = [
+    account("a", { source: "manual", name: "Everyday checking" }),
+    account("b", { source: "manual", name: "Travel money", currency: "EUR" }),
+  ];
+  const latest = [purchase("-53.60"), purchase("-9.50", "EUR")];
+  expect(show({ accounts, flow: spent(1, "b"), latest })).toContain(
+    "Everyday checking only · No balance supplied",
+  );
 });
 
 it("counts only transactions that add up to the spending", () => {

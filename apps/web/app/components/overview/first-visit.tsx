@@ -15,6 +15,7 @@ import { PRIMARY_BUTTON_CLASS } from "../transactions/transactions.styles";
 import { addAmounts } from "../charts/charts-format";
 import type { TransactionRecord } from "../transactions/transactions.types";
 import { PossibleCopies } from "./coverage";
+import { activityScope } from "./month-so-far";
 import { NetWorth, NetWorthFrame } from "./net-worth";
 import { SceneAmount, Tile } from "./tile";
 
@@ -211,13 +212,22 @@ function countOf(rows: Rows, spending: string) {
 }
 
 /** Purchases from a file say nothing about what is in the account. */
-function Imported({ spending, rows }: { spending: string; rows: Rows }) {
+function Imported({
+  spending,
+  scope,
+  rows,
+}: {
+  spending: string;
+  /** Which accounts it is from, unless that is all of them. */
+  scope: string | null;
+  rows: Rows;
+}) {
   return (
     <NetWorthFrame className="@container">
       <h2 className="font-semibold sm:text-lg">Imported spending</h2>
       <SceneAmount amount={spending} />
       <p className="mt-1.5 text-sm leading-6">
-        {[countOf(rows, spending), "No balance supplied"]
+        {[scope, countOf(rows, spending), "No balance supplied"]
           .filter(Boolean)
           .join(" · ")}
       </p>
@@ -247,7 +257,7 @@ export function FirstVisit({
   banks?: SeenBanks;
   arriving: ReadonlySet<string>;
   /** The spending of the last year. */
-  flow: Pick<Schema["CashFlow"], "total"> | null | undefined;
+  flow: Pick<Schema["CashFlow"], "total" | "coverage"> | null | undefined;
   /** The latest transactions. */
   latest: Rows;
   children: ReactNode;
@@ -288,7 +298,11 @@ export function FirstVisit({
     spending &&
     Number(spending) > 0 ? (
     <>
-      <Imported spending={spending} rows={latest} />
+      <Imported
+        spending={spending}
+        scope={activityScope(flow, active)}
+        rows={latest}
+      />
       {copies}
     </>
   ) : (
