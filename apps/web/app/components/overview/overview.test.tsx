@@ -667,7 +667,7 @@ it("offers to add or restore when every account is archived, without its past", 
 
 it("gives a signed-in owner without accounts a first step", () => {
   const html = without(false);
-  expect(html).toContain("Start with an account");
+  expect(html).toContain("No accounts yet");
   expect(html).toContain("Add account");
   expect(html).not.toMatch(/\$\d|Unavailable|sample|Restore/i);
 });
@@ -676,7 +676,7 @@ it("never takes a list that loads or fails for a first visit", () => {
   expect(without()).toContain("Loading net worth…");
   expect(without(null)).toContain("No active accounts");
   for (const archived of [undefined, null])
-    expect(without(archived)).not.toMatch(/first account|Start with/);
+    expect(without(archived)).not.toMatch(/first account/);
 });
 
 it("changes nothing in the demo", () => {

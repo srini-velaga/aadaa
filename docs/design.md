@@ -4,17 +4,17 @@ Keep it calm, honest and plain. Put few words and few choices on a page: show wh
 
 ## Pages
 
-| Address                 | What it answers                                                                                                     | In the demo                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `/overview`             | What do I own, does anything need a decision, and what happened this month?                                         | The same                                                                                     |
-| `/trends`               | Where did the money go, and what is coming? Spending, Cash flow and Forecast                                        | Forecast has no [balances, paydays or plans](#optional-planning), and nothing can be watched |
-| `/overview/recurring`   | What repeats, and what does it cost? Opened from Forecast, a plan and Transactions                                  | View only                                                                                    |
-| `/transactions`         | What was that charge? Also the only place for [Needs review](#needs-review)                                         | View only                                                                                    |
-| `/transactions/import`  | [Upload a file](#importing-a-file)                                                                                  | Not found                                                                                    |
-| `/overview#accounts`    | Every account, bank and card reward, in [a sheet over Overview](#the-accounts-sheet). `/accounts` leads here        | Made-up accounts, with nothing to add or connect                                             |
-| `/overview#add-account` | [How to add an account](#banks-and-accounts-kept-by-hand), in the same sheet                                        | The same made-up accounts                                                                    |
-| `/investments`          | What is held in all accounts, and what has no price?                                                                | The same                                                                                     |
-| `/settings`             | Appearance and the privacy policy, and with a sign-in also categories and rules, how to sign in, download or delete | Appearance and the privacy policy                                                            |
+| Address | What it answers | In the demo |
+| --- | --- | --- |
+| `/overview` | What do I own, does anything need a decision, and what happened this month? | The same |
+| `/trends` | Where did the money go, and what is coming? Spending, Cash flow and Forecast | Forecast has no [balances, paydays or plans](#optional-planning), and nothing can be watched |
+| `/overview/recurring` | What repeats, and what does it cost? Opened from Forecast, a plan and Transactions | View only |
+| `/transactions` | What was that charge? Also the only place for [Needs review](#needs-review) | View only |
+| `/transactions/import` | [Upload a file](#importing-a-file) | Not found |
+| `/overview#accounts` | Every account, bank and card reward, in [a sheet over Overview](#the-accounts-sheet). `/accounts` leads here | Made-up accounts, with nothing to add or connect |
+| `/overview#add-account` | [How to add an account](#banks-and-accounts-kept-by-hand), in the same sheet | The same made-up accounts |
+| `/investments` | What is held in all accounts, and what has no price? | The same |
+| `/settings` | Appearance and the privacy policy, and with a sign-in also categories and rules, how to sign in, download or delete | Appearance and the privacy policy |
 
 The [homepage](#homepage), [sign-in](#sign-in) and the [privacy policy](#privacy-policy) stand outside the menu. Each question has one page, and other pages link to it.
 
@@ -34,36 +34,36 @@ Build tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its heade
 
 A list that a tile cuts short ends in one entry for the rest, such as “4 more”, with the exact sum. Pressing it lists them.
 
-| Token                   | Value                           | Use                                                                                                                                                          |
-| ----------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `page`                  | `#EEF2F0`                       | Page background                                                                                                                                              |
-| `hairline`              | `#E0E8E4`                       | Lines between the parts of a tile                                                                                                                            |
-| `mint`                  | `#A7E3C3`                       | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink                                                             |
-| `peach`                 | `#FFD9BF`                       | Sky of the spending tile                                                                                                                                     |
-| `action`                | `#065B4C`                       | Main buttons and links                                                                                                                                       |
-| `hill`, `on-hill`       | `#065B4C`, `#FFFFFF`            | Net worth hills and the first field, and text on them                                                                                                        |
-| `dusk`                  | `#0B0B0B`                       | Spending hills                                                                                                                                               |
-| `wheat`, `lake`, `clay` | `#F2B92E`, `#1B7F9E`, `#8C4A2F` | The second to fourth field                                                                                                                                   |
-| `stone`                 | `#B3BCB7`                       | The field of everything after those                                                                                                                          |
-| `cream`                 | `#F9F5EA`                       | The field of cash                                                                                                                                            |
-| `mist`                  | `#6FB698`                       | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage, what an account holds in the next 30 days |
-| `estimate`              | `#35836B`                       | Estimated months in the net worth scene                                                                                                                      |
-| `ink`                   | `#0B0B0B`                       | Foreground, pressed choices                                                                                                                                  |
-| `night`, `paper`        | `#0B0B0B`, `#FFFFFF`            | Surfaces that are dark in both appearances, such as the cash flow tile and the ground of a scene, and text on them                                           |
-| `sun`                   | `#F26B21`                       | The sun only. It carries no data                                                                                                                             |
-| `on-ink-spending`       | `#F08A4B`                       | Spending bars on ink, the bar of what is owed                                                                                                                |
-| `on-ink-muted`          | `#B7C4BD`                       | Supporting text on ink                                                                                                                                       |
-| `on-ink-housing`        | `#6C86F2`                       | Housing bars on ink                                                                                                                                          |
-| `on-ink-transport`      | `#F27A3A`                       | Transport bars on ink                                                                                                                                        |
-| `on-ink-groceries`      | `#2FBF8C`                       | Groceries bars on ink                                                                                                                                        |
-| `on-ink-utilities`      | `#9A7BF5`                       | Utilities bars on ink                                                                                                                                        |
-| `on-ink-dining`         | `#EC5C92`                       | Dining bars on ink                                                                                                                                           |
-| `on-ink-health`         | `#50D2EC`                       | Health bars on ink                                                                                                                                           |
-| `on-ink-shopping`       | `#F7C954`                       | Shopping bars on ink                                                                                                                                         |
-| `on-ink-other`          | `#93A39B`                       | Other categories bars on ink                                                                                                                                 |
-| `on-ink-panel`          | `#1A201D`                       | Detail panel on ink                                                                                                                                          |
-| `on-ink-raised`         | `#2A322E`                       | Selected rows and transactions on ink                                                                                                                        |
-| `on-ink-control`        | `#232A27`                       | Round controls and view switch on ink                                                                                                                        |
+| Token | Value | Use |
+| --- | --- | --- |
+| `page` | `#EEF2F0` | Page background |
+| `hairline` | `#E0E8E4` | Lines between the parts of a tile |
+| `mint` | `#A7E3C3` | Sky of the net worth scene, the homepage and sign-in, icons that open a tile, income bars on ink |
+| `peach` | `#FFD9BF` | Sky of the spending tile |
+| `action` | `#065B4C` | Main buttons and links |
+| `hill`, `on-hill` | `#065B4C`, `#FFFFFF` | Net worth hills and the first field, and text on them |
+| `dusk` | `#0B0B0B` | Spending hills |
+| `wheat`, `lake`, `clay` | `#F2B92E`, `#1B7F9E`, `#8C4A2F` | The second to fourth field |
+| `stone` | `#B3BCB7` | The field of everything after those |
+| `cream` | `#F9F5EA` | The field of cash |
+| `mist` | `#6FB698` | Months without data in the net worth scene, the ground of a field scene without figures, far hill of the homepage, what an account holds in the next 30 days |
+| `estimate` | `#35836B` | Estimated months in the net worth scene |
+| `ink` | `#0B0B0B` | Foreground, pressed choices |
+| `night`, `paper` | `#0B0B0B`, `#FFFFFF` | Surfaces that are dark in both appearances, such as the cash flow tile and the ground of a scene, and text on them |
+| `sun` | `#F26B21` | The sun only. It carries no data |
+| `on-ink-spending` | `#F08A4B` | Spending bars on ink, the bar of what is owed |
+| `on-ink-muted` | `#B7C4BD` | Supporting text on ink |
+| `on-ink-housing` | `#6C86F2` | Housing bars on ink |
+| `on-ink-transport` | `#F27A3A` | Transport bars on ink |
+| `on-ink-groceries` | `#2FBF8C` | Groceries bars on ink |
+| `on-ink-utilities` | `#9A7BF5` | Utilities bars on ink |
+| `on-ink-dining` | `#EC5C92` | Dining bars on ink |
+| `on-ink-health` | `#50D2EC` | Health bars on ink |
+| `on-ink-shopping` | `#F7C954` | Shopping bars on ink |
+| `on-ink-other` | `#93A39B` | Other categories bars on ink |
+| `on-ink-panel` | `#1A201D` | Detail panel on ink |
+| `on-ink-raised` | `#2A322E` | Selected rows and transactions on ink |
+| `on-ink-control` | `#232A27` | Round controls and view switch on ink |
 
 Use ink for text on mint, peach and mist, `night` on wheat, stone and cream, `paper` on lake and clay, white on action, and `muted` for supporting text on white and on the page. “On ink” below means inside `ink-tile` and `on-ink`.
 
@@ -82,16 +82,16 @@ aadaa follows the device's light or dark mode on every page, also the public one
 
 A category has one icon and one color everywhere, whatever its rank. Both come from [category.tsx](../apps/web/app/components/category.tsx). Always write its name beside the icon or color. Categories outside this table are gray, with their own icon. One that a person added is gray too, and its icon is the first letter or emoji of its name, so nobody has to pick anything.
 
-| Category    | Fill      | Icon and label text | Tint      |
-| ----------- | --------- | ------------------- | --------- |
-| Housing     | `#3B5BDB` | `#2B45AE`           | `#E3E8FB` |
-| Transport   | `#E8590C` | `#A83F06`           | `#FDE5D6` |
-| Groceries   | `#0E9F6E` | `#08694A`           | `#D8F3E7` |
-| Utilities   | `#7048E8` | `#5433BD`           | `#E9E3FD` |
-| Dining      | `#D6336C` | `#A32150`           | `#FBE0EA` |
-| Health      | `#007891` | `#00566B`           | `#D6F4FA` |
-| Shopping    | `#997000` | `#684900`           | `#FFF1BF` |
-| Every other | `#6B7A73` | `#3C4843`           | `#E6EBE8` |
+| Category | Fill | Icon and label text | Tint |
+| --- | --- | --- | --- |
+| Housing | `#3B5BDB` | `#2B45AE` | `#E3E8FB` |
+| Transport | `#E8590C` | `#A83F06` | `#FDE5D6` |
+| Groceries | `#0E9F6E` | `#08694A` | `#D8F3E7` |
+| Utilities | `#7048E8` | `#5433BD` | `#E9E3FD` |
+| Dining | `#D6336C` | `#A32150` | `#FBE0EA` |
+| Health | `#007891` | `#00566B` | `#D6F4FA` |
+| Shopping | `#997000` | `#684900` | `#FFF1BF` |
+| Every other | `#6B7A73` | `#3C4843` | `#E6EBE8` |
 
 Check icon contrast on all seven tints in grayscale and with simulated color vision deficiencies. Some fills can look alike. Keep 2px gaps between the parts of a split bar and list each name with its amount. Leave a category that refunds made negative out of the bar, and keep it in the list. Don't print text on the fills: white is too faint on Transport and Groceries.
 
@@ -119,12 +119,14 @@ Build both scenes from [the hills](../apps/web/app/components/hills/hills-scene.
 
 Net worth is the only headline. How much of the page it takes follows from what is known, never from how long someone has had an account. The rules are in [history-range.ts](../apps/web/app/components/overview/history-range.ts).
 
-| What is known                  | What the scene shows                                                                                                                                                                 |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Nothing to count               | “Start with an account” and “Add account”. With only archived accounts “No active accounts”, and a way to restore one. Never say either while the accounts load or after they failed |
-| One day, or fewer than 14 days | The amount, the date and the coverage. “Tracking balances since Dec 26” once there is more than one day                                                                              |
-| 14 days up to two months       | The same with a low landscape, day by day                                                                                                                                            |
-| Three months or more           | The full landscape and the choice of a [period](#period). A line that never moved stays low                                                                                          |
+| What is known | What the scene shows |
+| --- | --- |
+| No account and no bank | The [welcome](#the-first-visit) |
+| Only archived accounts | “No active accounts”, with “Add account” and a way to restore one |
+| No balance yet | What is [on its way](#the-first-visit), or the spending from a file. Never a zero |
+| One day, or fewer than 14 days | The amount, the date and the coverage. “Tracking balances since Dec 26” once there is more than one day |
+| 14 days up to two months | The same with a low landscape, day by day |
+| Three months or more | The full landscape and the choice of a [period](#period). A line that never moved stays low |
 
 - Leave out the empty months before the first known balance, and keep every gap after it. Compare only days that count the same accounts, so an account that is added never looks like money earned.
 - Name what a part of the money is: “Known balance” for one account and “Known net worth” for more. “1 of 2 accounts included” and “Rewards card unavailable” stay visible, and everything else about it is folded behind that line. Zero is a balance like any other.
@@ -135,6 +137,17 @@ Net worth is the only headline. How much of the page it takes follows from what 
 - What is below the summary waits for its first answer, also when that is a failure, because its height is not known before. Then nothing moves.
 
 Keep both line-drawn birds beside the sun in the mint sky even without a chart. Reserve space above the number on phones. Only text about twice as large takes their place there. A gap or a selected period never moves the artwork.
+
+### The first visit
+
+The [first visit](../apps/web/app/components/overview/first-visit.tsx) is a state of Overview and has no address, steps or questions of its own. It follows from the accounts and banks that exist, so it can't be finished or missed.
+
+- Someone without an account or a bank sees “Welcome to aadaa” over a landscape without data, and the three ways to add an account at once. When no bank can be connected, that way says why and the others stay. Accounts or banks that load, fail or wait for an answer never look like a first visit.
+- “Maybe later” leaves “Nothing here yet” with “Add account”. That is remembered in the tab's memory only, until the page is loaded again or someone signs out, so nothing more is stored about anyone.
+- A bank that has just connected says “Harbor Bank connected” and that the first balances are on the way. Its rows say “Updating…”. Each balance shows as soon as it is here, and “Rewards Card balance pending” names what is still missing. People can leave meanwhile.
+- A file brings transactions without a balance: “Imported spending” and “No balance supplied” in the scene, and “Balance unknown” in the row. When an account is left out, for example because of its currency, the line names the accounts it is from. Spending is never called a balance or net worth.
+- One account that has no history yet names its own figure, such as “Cash balance” or “Credit card balance owed”, with “Updated by hand · Today” when a person typed it.
+- Nothing here depends on how old the sign-up is. As soon as the usual Overview has something to say, it shows.
 
 ### The accounts sheet
 
@@ -350,17 +363,17 @@ Plan four states for every data view. For **loading**, show the title and reserv
 
 Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palette.ts](../apps/web/app/palette.ts) for runtime colors. Keep them in sync. [brand.test.ts](../apps/web/app/brand.test.ts) checks parity, literal colors, mint use and contrast pairs. Keep color values out of components.
 
-| Token                 | Use                                                  | Avoid                                |
-| --------------------- | ---------------------------------------------------- | ------------------------------------ |
-| `ink`                 | Main text, focus outlines                            | Fading important figures             |
-| `ivory`               | Labels on dark fills, the transaction details window | New backgrounds, text on light cards |
-| `white`               | Cards, inputs, labels on dark fills                  | Text on mint or ivory                |
-| `mint`                | Backgrounds, decorative hills, income bars on ink    | Text, borders, marks on white        |
-| `action`              | Primary buttons, links                               | Income series                        |
-| `muted`               | Supporting text, placeholders, input borders         | Text on mint                         |
-| `soft`                | Quiet panels, loading and hover backgrounds          | Text or essential edges              |
-| `warning` / `caution` | Warning text and edges / pale background             | Failure messages or pale text        |
-| `error` / `danger`    | Error text and edges / pale background               | Ordinary spending or pale text       |
+| Token | Use | Avoid |
+| --- | --- | --- |
+| `ink` | Main text, focus outlines | Fading important figures |
+| `ivory` | Labels on dark fills, the transaction details window | New backgrounds, text on light cards |
+| `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
+| `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
+| `action` | Primary buttons, links | Income series |
+| `muted` | Supporting text, placeholders, input borders | Text on mint |
+| `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |
+| `warning` / `caution` | Warning text and edges / pale background | Failure messages or pale text |
+| `error` / `danger` | Error text and edges / pale background | Ordinary spending or pale text |
 
 Require **4.5:1** for text, including placeholders and disabled labels. Use ink on mint. Require **3:1** for chart marks, control boundaries and focus outlines. The decorative sun in [Overview](../apps/web/app/components/hills/sun.tsx), the homepage and sign-in also uses orange. It carries no data.
 

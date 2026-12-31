@@ -19,7 +19,8 @@ import type {
 } from "../../components/manual-accounts/manual-accounts.types";
 import type { Way } from "../../components/accounts/sheet-state";
 import { TILE_CLASS } from "../../components/transactions/transactions.styles";
-import { AddByHand, AddChoice, BackToWays } from "./add-account";
+import { AddChoice } from "../../components/accounts/add-choice";
+import { AddByHand, BackToWays } from "./add-account";
 import { BankCard } from "./bank-card";
 import { bankName, bankView, canShare, type BankView } from "./bank-status";
 import { type Bank, type Copy, isOver, settledBy } from "./bank-state";
@@ -203,6 +204,17 @@ export function useBanks(
       );
     },
   };
+}
+
+/** Why no bank can be connected. */
+export function whyNoBank({
+  banks,
+  links,
+}: Pick<ReturnType<typeof useBanks>, "banks" | "links">) {
+  if (banks === null)
+    return "Not possible, because your banks could not be loaded. Try that again below first.";
+  if (!banks) return "Not possible until your banks have loaded.";
+  return links && noneLeft(links) ? NONE_LEFT : null;
 }
 
 /** The open accounts of a bank, by name. */
@@ -698,15 +710,9 @@ export function BankConnections({
       {way === "ask" ? (
         <AddChoice
           notBank={
-            !banks
-              ? banks === null
-                ? "Not possible, because your banks could not be loaded. Try that again below first."
-                : "Not possible until your banks have loaded."
-              : busy
-                ? "Not possible until the change to your bank is done."
-                : links && noneLeft(links)
-                  ? NONE_LEFT
-                  : null
+            banks && busy
+              ? "Not possible until the change to your bank is done."
+              : whyNoBank({ banks, links })
           }
           onPick={show}
         />

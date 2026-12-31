@@ -311,7 +311,7 @@ def test_browser_overview_stages(
                 expect(scene.locator("summary")).to_have_text(
                     "Rewards card unavailable"
                 )
-                expect(rows.last).to_contain_text("Unavailable")
+                expect(rows.last).to_contain_text("Balance unknown")
                 expect(main).not_to_contain_text("$0.00")
                 expect(main).to_contain_text("Everyday checking only")
             if stage == "growing":
