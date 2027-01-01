@@ -19,6 +19,13 @@ publishes it to the demo in two parts. The private environment is still updated 
 Going back never touches the database, so a migration must leave the live version working.
 Part 1 tries exactly that.
 
+Old images are deleted, and any number of versions can wait for an approval. Part 1 therefore
+marks the images of the live version and of the one before it, and the
+[cleanup](../../infrastructure/image-cleanup.json) keeps marked images
+([RKI-263](https://linear.app/rkive15/issue/RKI-263)). In part 2 the version that visitors
+leave gets a tag at Cloud Run first, because Google drops its own copy of a version without
+visitors or a tag. If going back is still not possible, the release succeeds and says so.
+
 ## Who can publish
 
 GitHub has no Google key. For each run it proves who it is, and Google lets in only this

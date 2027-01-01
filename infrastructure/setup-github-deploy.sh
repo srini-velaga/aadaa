@@ -123,7 +123,8 @@ again gcloud run services add-iam-policy-binding aadaa-api --region "$region" \
 again gcloud iam service-accounts add-iam-policy-binding "aadaa-api@$domain" \
     --member "$member" --role roles/iam.serviceAccountUser
 
-# More versions mean more images. Keep the newest six, as in the private environment.
+# More versions mean more images. Keep the newest six, as in the private environment, and
+# the ones that scripts/deploy_demo.py marks.
 gcloud artifacts repositories set-cleanup-policies aadaa --location "$region" \
     --policy "$(dirname "$0")/image-cleanup.json" --no-dry-run >/dev/null
 

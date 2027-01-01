@@ -79,13 +79,16 @@ class Service:
         """Build it again, because old images are deleted, or download it."""
         if commit := self.commit(self.live):
             return build(commit)
-        # Google names the image of an older version by its content, not its commit.
-        image = run(
-            *("gcloud", "run", "revisions", "describe", self.live, *WHERE),
-            *("--format", "value(spec.containers[0].image)"),
-        )
+        image = self.image(self.live)
         run("docker", "pull", image)
         return image
+
+    def image(self, revision: str) -> str:
+        """Google names the image of an older version by its content, not its commit."""
+        return run(
+            *("gcloud", "run", "revisions", "describe", revision, *WHERE),
+            *("--format", "value(spec.containers[0].image)"),
+        )
 
     def setting(self, name: str) -> str:
         (value,) = [x["value"] for x in self.container["env"] if x["name"] == name]
@@ -101,6 +104,23 @@ def send_visitors(revision: str) -> None:
     now = Service()
     if now.live != revision:
         raise SystemExit(f"Visitors get {now.live} instead of {revision}.")
+
+
+def keep_images(service: Service) -> None:
+    """Mark what visitors get or may get back, which the cleanup then leaves alone."""
+    # The previous one first, because it still has the mark of the live one.
+    previous = service.tagged("previous").get("revisionName")
+    for mark, revision in (("keep-previous", previous), ("keep-live", service.live)):
+        if not revision:
+            continue
+        try:
+            # gcloud deletes a mark before it sets it again. GitHub may delete nothing.
+            run(
+                *("docker", "buildx", "imagetools", "create", "--prefer-index=false"),
+                *("--tag", f"{IMAGE}:{mark}", service.image(revision)),
+            )
+        except subprocess.CalledProcessError:
+            print(f"::warning::The image of {revision} could not be marked {mark}.")
 
 
 def changed(newest: str | None) -> bool:
@@ -144,6 +164,7 @@ def stage(attempt: str, always: bool) -> bool:
     # The new one comes last. It is tried once if it is live already.
     images = list(dict.fromkeys((service.live_image(), build(commit))))
     rehearse(images)
+    keep_images(service)
     run("docker", "push", images[-1])
     # Every setting of the service stays as it is.
     run(
@@ -194,6 +215,10 @@ def promote() -> None:
     now = Service()
     if now.live != before or now.tagged("candidate") != candidate:
         raise SystemExit("Something else changed the demo. Nothing was published.")
+    # Google keeps its copy of a version only while it has visitors or a tag. "previous"
+    # has to stay where it is until the new version has passed.
+    if before != revision:
+        update_traffic("--update-tags", f"leaving={before}")
     try:
         send_visitors(revision)
         check_demo(service.url)
@@ -201,9 +226,16 @@ def promote() -> None:
         print("The new version failed. Going back.", file=sys.stderr, flush=True)
         send_visitors(before)
         raise
-    if before != revision:
+    print(f"DEMO UPDATED to {head()}. Before: {before}", flush=True)
+    if before == revision:
+        return
+    try:
         update_traffic("--update-tags", f"previous={before}")
-    print(f"DEMO UPDATED to {head()}. Before: {before}")
+    except subprocess.CalledProcessError:
+        # The new version is out, so this is no failure. Google may keep the order that
+        # it could not carry out, which could stop the next version.
+        update_traffic("--remove-tags", "previous")
+        print(f"::warning::The demo is updated, but {before} cannot be brought back.")
 
 
 def go_back() -> None:
@@ -211,7 +243,14 @@ def go_back() -> None:
     before = service.tagged("previous").get("revisionName")
     if not before or before == service.live:
         raise SystemExit("There is no version to go back to.")
-    send_visitors(before)
+    try:
+        send_visitors(before)
+    except subprocess.CalledProcessError:
+        # Google may keep the order that it could not carry out.
+        send_visitors(service.live)
+        raise SystemExit(
+            f"{before} cannot be brought back. Visitors still get {service.live}."
+        ) from None
     check_demo(service.url)
     print(f"DEMO WENT BACK to {before}. Before: {service.live}")
 
