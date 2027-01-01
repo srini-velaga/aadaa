@@ -368,7 +368,7 @@ Use [globals.css `@theme`](../apps/web/app/globals.css) for utilities and [palet
 | `ink` | Main text, focus outlines | Fading important figures |
 | `ivory` | Labels on dark fills, the transaction details window | New backgrounds, text on light cards |
 | `white` | Cards, inputs, labels on dark fills | Text on mint or ivory |
-| `mint` | Backgrounds, decorative hills, income bars on ink | Text, borders, marks on white |
+| `mint` | Backgrounds, decorative hills, income bars and short labels on ink | Text, borders, marks on white |
 | `action` | Primary buttons, links | Income series |
 | `muted` | Supporting text, placeholders, input borders | Text on mint |
 | `soft` | Quiet panels, loading and hover backgrounds | Text or essential edges |
@@ -396,9 +396,9 @@ On each visit the sun and the hills or fields of a scene rise once and the birds
 
 The [homepage](../apps/web/app/components/home/home.tsx), [sign-in](../apps/web/app/components/public-frame.tsx) and the [privacy policy](../apps/web/app/privacy/policy.tsx) are the only pages without the app menu. The homepage makes one invitation: a headline, one sentence and a single “Try the demo” that is whole on the first screen of a small phone. Don’t repeat it further down. Sign in stays quiet at the top, with “By invitation” beside it. Its landscape has the sky, sun and greens of the net worth scene, spans the window, ends in ink and follows the motion rules above. Its hills carry no data. Text on `ink` is white. A main button on `mint` is an ink fill with white text.
 
-Below the landscape, three cards answer a question each and open the page that answers it: “What do I own?” Overview, “Where did it go?” Trends and “What was that charge?” Transactions. They stand beside each other from 1024px and below each other on phones. The footer says that aadaa is view-only.
+Below the landscape, three small ink cards ask a question each and open the page that answers it: “What do I own?” Overview, “Where did it go?” Trends and “What was that charge?” Transactions. Each has one figure, what it is with its day or month, and what it covers. Lists belong to the pages. The cards stand beside each other from 768px and below each other on phones. The footer says that aadaa is view-only.
 
-The demo and the private site share the page. It asks the API for nothing, so it opens fast and works while the demo is down. The cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates, partial counts and unknown balances. Never show a figure that the demo does not show, or a page that is not in it yet. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape.
+The demo and the private site share the page. It asks the API for nothing, so it opens fast and works while the demo is down. The cards are [saved excerpts](../apps/web/app/components/home/excerpts.json) of real demo pages, with their dates and account counts. If the demo is partial, they say so. Never show a figure that the demo does not show, or a page that is not in it yet. A [test](../tests/finance/postgres_homepage_browser.py) compares them with the demo. The picture of a shared link is [link-preview.png](../apps/web/public/link-preview.png), the wordmark over the same landscape.
 
 ## Sign-in
 

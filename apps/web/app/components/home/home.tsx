@@ -1,3 +1,4 @@
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { Wordmark } from "../wordmark";
 import { CASE_STUDY, REPOSITORY } from "../links";
@@ -23,7 +24,7 @@ function Header({ signIn }: Places) {
       <div className="wrap flex flex-wrap items-center justify-between gap-3 py-5">
         <Wordmark />
         {signIn && (
-          <nav aria-label="Main" className="flex flex-wrap items-center gap-1">
+          <nav aria-label="Main" className="flex flex-wrap items-center gap-3">
             <p id="invitation" className="text-sm">
               By invitation
             </p>
@@ -31,7 +32,7 @@ function Header({ signIn }: Places) {
               href={signIn}
               prefetch={false}
               aria-describedby="invitation"
-              className="inline-flex min-h-11 items-center rounded-full px-4 font-semibold hover:bg-white max-sm:-mr-2 sm:-mr-4 focus-visible:outline-2 focus-visible:outline-ink"
+              className="inline-flex min-h-11 items-center rounded-full border-2 border-ink px-4 font-semibold hover:bg-white focus-visible:outline-2 focus-visible:outline-ink"
             >
               Sign in
             </Link>
@@ -46,13 +47,14 @@ function Opening({ signIn, demo }: Places) {
   // Without a demo, signing in is all that is left to do here.
   const [label, href, note] =
     demo !== null
-      ? ["Try the demo", demo + "/overview", "Made-up data · No sign-in needed"]
+      ? ["Try the demo", demo + "/overview", "Sample data · No sign-in needed"]
       : ["Sign in", signIn, "Accounts are by invitation"];
   return (
     <div className="isolate overflow-hidden bg-mint">
       <div className="wrap pt-[clamp(1.5rem,6vw,5.25rem)]">
-        <h1 className="max-w-[13ch] text-[clamp(2.75rem,7vw,5.5rem)] leading-none font-extrabold tracking-[-0.035em] text-balance">
-          Your money, in one clear view.
+        <h1 className="text-[clamp(2.5rem,6vw,4.75rem)] leading-none font-extrabold tracking-[-0.035em]">
+          Your money, <br />
+          in one clear view.
         </h1>
         <p className="mt-6 max-w-[31em] text-[clamp(1.0625rem,1.6vw,1.25rem)] leading-normal">
           {homeIntroduction}
@@ -62,9 +64,10 @@ function Opening({ signIn, demo }: Places) {
             <Link
               href={href}
               prefetch={false}
-              className="inline-flex min-h-13 w-full items-center justify-center rounded-full bg-ink px-7 text-lg font-bold text-white transition-colors hover:bg-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:w-auto"
+              className="inline-flex min-h-13 w-full items-center justify-center gap-3 rounded-full bg-ink px-7 text-lg font-bold text-white transition-colors hover:bg-action focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:w-auto"
             >
               {label}
+              <ArrowRight size={20} aria-hidden />
             </Link>
             <p>{note}</p>
           </div>
@@ -79,13 +82,10 @@ function Demo({ demo }: { demo: string }) {
   return (
     <section
       aria-labelledby="demo"
-      className="bg-night pt-[clamp(1.5rem,4vw,3rem)] pb-[clamp(3rem,6vw,5rem)] text-paper"
+      className="bg-night pt-4 pb-[clamp(2rem,4vw,3.5rem)] text-paper"
     >
       <div className="wrap">
-        <h2
-          id="demo"
-          className="text-[clamp(1.75rem,3.4vw,2.75rem)] leading-tight font-extrabold tracking-tight text-balance"
-        >
+        <h2 id="demo" className="sr-only">
           What can you see?
         </h2>
         <Excerpts demo={demo} />

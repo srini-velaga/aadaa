@@ -17,32 +17,6 @@ from database.seed import seed
 EXCERPTS = Path("apps/web/app/components/home/excerpts.json")
 
 
-# The website changes when RKI-259 merges, and the demo's database only once the owner
-# approves it. Until RKI-260, the homepage keeps the figures the demo had before.
-BEFORE = {
-    ("overview", "net_worth"),
-    ("overview", "coverage"),
-    ("accounts", "Vacation savings"),
-    ("trends", "coverage"),
-    ("trends", "months"),
-    ("transactions", "Pharmacy"),
-}
-
-
-def settled(saved: Any) -> Any:
-    """What the homepage saved, without the figures that RKI-259 changes."""
-    return {
-        part: {k: v for k, v in rows.items() if (part, k) not in BEFORE}
-        if isinstance(rows, dict)
-        else [
-            row
-            for row in rows
-            if (part, row.get("name") or row["merchant"]) not in BEFORE
-        ]
-        for part, rows in saved.items()
-    }
-
-
 def shown(saved: Any, served: Any) -> Any:
     """The part of the API's answer that the homepage repeats."""
     if isinstance(saved, dict) and isinstance(served, dict):
@@ -62,9 +36,6 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
     seed_portfolio(demo)
     saved = json.loads(EXCERPTS.read_text())
     period = saved["trends"]["months"][0]["period"]
-    saved = settled(saved)
-    cafe = next(row for row in saved["transactions"] if row["merchant"] == "Cafe")
-    cafe["merchant"] = "Café"
     api = [sys.executable, "-m", "uvicorn", "finance_api:app", "--host", "127.0.0.1"]
     with (
         server(api, dict(os.environ)) as api_url,
@@ -82,16 +53,15 @@ def test_browser_homepage_matches_the_demo(demo: Engine) -> None:  # noqa: F811
         served = {
             "overview": ask("overview"),
             "transactions": ask("transactions")["items"],
-            "accounts": ask("accounts"),
             # Trends opens at the latest month with transactions.
             "trends": ask(f"cash-flow?start={period}"),
         }
         assert shown(saved, served) == saved
 
         for title, figures in (
-            ("Overview", ("$642.18",)),
-            ("Trends", ("$3,283.13", "$1,043.35")),
-            ("Transactions", ("Main checking to Rewards card",)),
+            ("Overview", ("$26,929.52", "Jan 1, 2026")),
+            ("Trends", ("$3,283.13", "December")),
+            ("Transactions", ("Café", "-$12.80", "Dining")),
         ):
             page.goto(url)
             card = page.get_by_role("article").filter(
