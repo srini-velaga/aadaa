@@ -8,5 +8,10 @@
     "name": "keep-recent-images",
     "action": { "type": "Keep" },
     "mostRecentVersions": { "keepCount": 6 }
+  },
+  {
+    "name": "keep-marked-images",
+    "action": { "type": "Keep" },
+    "condition": { "tagState": "tagged", "tagPrefixes": ["keep-"] }
   }
 ]
