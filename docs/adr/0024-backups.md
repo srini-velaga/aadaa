@@ -85,7 +85,9 @@ The owner restored that copy on their own computer with their own key within an 
 being made. Every table was equal. How long the restore itself took was not noted. The
 timer made its first copy on time, at 07:10 UTC.
 
-**Still open:** the deletion of an old copy.
+On 2027-01-01 the first copy was gone, and the oldest of 13 was five days and three hours
+old. Google does not delete at a fixed hour: on 2026-12-30 the first copy was still there, 13
+hours after it turned five days old.
 
 ## Cost
 
