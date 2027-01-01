@@ -121,6 +121,9 @@ class Cloud:
         self.done: list[str] = []
         self.broken: set[str] = set()
         self.starts = True
+        # Versions whose image was cleaned up. Google has a copy only while one is used.
+        self.deleted: set[str] = set()
+        self.kept: dict[str, str] = {}
 
     def describe(self) -> str:
         traffic: list[dict[str, object]] = [{"revisionName": self.live, "percent": 100}]
@@ -144,12 +147,16 @@ class Cloud:
             }
         )
 
+    def needs(self, name: str) -> None:
+        if name in self.deleted and name not in {self.live, *self.tags.values()}:
+            raise subprocess.CalledProcessError(1, "Container import failed")
+
     def run(self, *args: str) -> str:
         line = " ".join(args)
         if "services describe" in line:
             return self.describe()
         if "revisions describe" in line:
-            return BY_HAND_IMAGE
+            return BY_HAND_IMAGE if args[4] == BY_HAND else f"registry/{args[4]}"
         if "rev-parse" in line:
             return NEW_COMMIT
         if "secrets versions" in line:
@@ -162,11 +169,21 @@ class Cloud:
                 self.ready = self.tags["candidate"] = self.latest
             else:
                 raise subprocess.CalledProcessError(1, args)
+        if "imagetools create" in line:
+            tag, image = args[-2:]
+            if image.removeprefix("registry/") in self.deleted:
+                raise subprocess.CalledProcessError(1, args)
+            self.kept[tag.rpartition(":")[2]] = image
         if "--to-revisions" in line:
-            self.live = args[args.index("--to-revisions") + 1].removesuffix("=100")
+            name = args[args.index("--to-revisions") + 1].removesuffix("=100")
+            self.needs(name)
+            self.live = name
         if "--update-tags" in line:
             tag, name = args[args.index("--update-tags") + 1].split("=")
+            self.needs(name)
             self.tags[tag] = name
+        if "--remove-tags" in line:
+            self.tags.pop(args[args.index("--remove-tags") + 1], None)
         return ""
 
     def check(self, url: str) -> None:
@@ -235,6 +252,74 @@ def test_publishing_checks_before_and_after_and_can_be_undone(cloud: Cloud) -> N
     assert cloud.done[-1] == f"check {BY_HAND}"
     with pytest.raises(SystemExit, match="no version"):
         deploy_demo.go_back()
+
+
+def test_the_images_that_visitors_may_need_are_kept(cloud: Cloud) -> None:
+    rules = json.loads((INFRASTRUCTURE / "image-cleanup.json").read_text())
+    (keep,) = [x["condition"] for x in rules if "tagPrefixes" in x.get("condition", {})]
+    assert keep == {"tagState": "tagged", "tagPrefixes": ["keep-"]}
+
+    deploy_demo.stage("7-1", False)
+    assert cloud.kept == {"keep-live": BY_HAND_IMAGE}
+    marked = [i for i, x in enumerate(cloud.done) if "imagetools create" in x]
+    assert marked[-1] < cloud.done.index(f"docker push {NEW_COMMIT}")
+    deploy_demo.promote()
+    deploy_demo.stage("8-1", True)
+    assert cloud.kept == {
+        "keep-live": f"registry/{CANDIDATE}",
+        "keep-previous": BY_HAND_IMAGE,
+    }
+
+
+def test_the_way_back_survives_a_deleted_image(cloud: Cloud) -> None:
+    """Many versions can wait before the owner approves one."""
+    cloud.deleted = {BY_HAND}
+    deploy_demo.stage("7-1", False)
+    deploy_demo.promote()
+    assert cloud.live == CANDIDATE and cloud.tags["previous"] == BY_HAND
+    deploy_demo.go_back()
+    assert cloud.live == BY_HAND
+
+
+def test_a_published_version_without_a_way_back_is_no_failure(
+    cloud: Cloud, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    deploy_demo.stage("7-1", False)
+    cloud.tags["previous"] = "aadaa-api-00011-xyz"
+    run = cloud.run
+
+    def refuse(*args: str) -> str:
+        if f"previous={BY_HAND}" in args:
+            raise subprocess.CalledProcessError(1, args)
+        return run(*args)
+
+    monkeypatch.setattr(deploy_demo, "run", refuse)
+    deploy_demo.promote()
+    assert cloud.live == CANDIDATE
+    # An older one would be a surprise, and a bad tag can stop the next change.
+    assert "previous" not in cloud.tags
+    printed = capsys.readouterr().out
+    assert "DEMO UPDATED" in printed and "cannot be brought back" in printed
+
+
+def test_going_back_to_a_deleted_version_changes_nothing(
+    cloud: Cloud, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    deploy_demo.stage("7-1", False)
+    deploy_demo.promote()
+    run = cloud.run
+
+    def refuse(*args: str) -> str:
+        if f"{BY_HAND}=100" in args:
+            raise subprocess.CalledProcessError(1, args)
+        return run(*args)
+
+    monkeypatch.setattr(deploy_demo, "run", refuse)
+    with pytest.raises(SystemExit, match=f"{BY_HAND} cannot be brought back"):
+        deploy_demo.go_back()
+    assert cloud.live == CANDIDATE
+    # Google may still hold the order that failed, so it is told again.
+    assert f"{CANDIDATE}=100" in cloud.done[-1]
 
 
 def test_a_bad_version_never_keeps_the_visitors(cloud: Cloud) -> None:
