@@ -10,17 +10,21 @@ A PR that changes a money rule, sign-in or the database also gets a Claude revie
 
 Merge a PR only when all of these are true:
 
-- Codex completed a review of it.
+- Codex completed a review of it, or [Claude did in its place](#when-codex-is-at-its-limit).
 - No finding is open, from Codex or Claude. Fix each finding, or reply on the PR with why it does not apply.
 - **Verify affected targets** passed on the final commit, and the branch is up to date with main.
 
-Squash merge.
-
-A failed, missing or usage-limited review does not count as clean. Ask the owner how to proceed. Do not replace it with another review without their agreement.
+Squash merge, one PR at a time, because each merge leaves the other branches behind main.
 
 Ask the owner before merging a PR that changes a money rule or the scope, weakens owner isolation or sign-in, could lose data, or needs a paid service, a deployment, credentials or a GitHub setting.
 
 This repository continues [personal-finance-platform](https://github.com/srini-velaga/personal-finance-platform), which holds the original PRs 1 to 25. PR numbers in commit messages up to RKI-39 refer to that repository.
+
+### When Codex is at its limit
+
+Codex then answers that its usage limit is reached. Since 2026-12-30 the owner accepts a clean Claude review (`/code-review`) of the final commit instead, every time this happens. Say so in the PR. The other conditions stay, and Codex reviews the next PR again if it can.
+
+Any other failed or missing review does not count as clean. Ask the owner how to proceed, and do not replace it with another review without their agreement.
 
 ## Server enforcement
 

@@ -10,12 +10,13 @@ Follow the [design guide](docs/design.md) when building or reviewing the web UI.
 - Use Claude Opus 5.6, in the cloud. Claude builds the screens too. Codex reviews and does not build for now.
 - Start each feature chat with the issue, mode and base revision. Default to DISCUSS. Only IMPLEMENT changes product code.
 - Branch from the current default branch for each issue. Never commit or push directly to main or the current default branch. Open a PR for every change.
-- Codex reviews each PR once, when it opens. Money rules, sign-in and database changes also get a Claude review of the final commit. Merge with no open findings and CI passing. A failed, missing or usage-limited review is not clean: ask the owner. See [review and merge](CONTRIBUTING.md#review-and-merge).
+- Codex reviews each PR once, when it opens. Money rules, sign-in and database changes also get a Claude review of the final commit. Merge with no open findings and CI passing. When Codex is at its usage limit, a clean Claude review of the final commit takes its place. Any other failed or missing review is not clean: ask the owner. See [review and merge](CONTRIBUTING.md#review-and-merge).
 - Keep changes scoped to one issue. Report checks run, failures, skipped checks and the next dependency in the PR.
 - Use synthetic data only. Never commit secrets, exports or real statements. No paid operations, external deployments or live integrations without explicit approval.
 - A change that stores more about a person, keeps it longer or sends it to another company also changes the [privacy policy](apps/web/app/privacy/policy.tsx). The owner approves the new text and emails everyone with an account before it starts.
 - Gemini may help draft visuals and frontend components using synthetic inputs. Review accessibility, responsive behavior, missing values and types. Keep AI outside the v1 runtime.
 - Keep database access behind the API.
+- A rule that the next session needs goes into a guide or decision record in the same PR. Notes outside the repository hold only the owner's decisions, what is live and what is open.
 
 ## Easy to get wrong
 
