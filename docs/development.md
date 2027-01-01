@@ -356,6 +356,29 @@ To test a running stack, start `make dev` in one terminal and run `make smoke` t
 - A test that searches stored text for digits leaves out times and random IDs, which
   match by chance.
 
+### In a cloud container
+
+A Claude Code container has Docker, Node and Chromium, but Docker is off and the versions
+differ from ours. With the container's own Node, tests of the sign-in session fail. Run this
+from the root, in the shell that runs the tests:
+
+```sh
+node="v$(cat .node-version)"
+mkdir -p ~/node ~/browsers
+curl -fsSL "https://nodejs.org/dist/$node/node-$node-linux-x64.tar.xz" \
+  | tar -xJ -C ~/node --strip-components=1
+export PATH="$HOME/node/bin:$PATH" PLAYWRIGHT_BROWSERS_PATH="$HOME/browsers"
+make setup
+shell=$(.venv/bin/playwright install --dry-run chromium --only-shell \
+  | grep -o 'chromium_headless_shell-[0-9]*' | head -1)
+ln -sfn /opt/pw-browsers/chromium_headless_shell-[0-9]* ~/browsers/"$shell"
+nohup dockerd > /tmp/dockerd.log 2>&1 &
+```
+
+The link lets Playwright use the installed Chromium, which is a little older than the pinned
+one. CI tests with the pinned one. Docker stops when the container pauses. If it doesn't start
+again, delete `/var/run/docker.pid` first.
+
 ### Updating dependencies
 
 Dependabot opens one pull request a month for each group: base images, Python packages,
@@ -413,6 +436,9 @@ FastAPI schema without writing files or starting services.
 - The `/api/private` proxy ends a request after 10 seconds. A slow download goes into
   `FILES` in its route, which allows 30.
 - Don't add a `loading.tsx` beside the import page: the demo would answer 200, not 404.
+- Requests that are repeated after a while come back one by one. Show only figures of the
+  same reading together, with `of`, `last` and `behind` from `useAnswers`
+  (`components/cash-flow-view/requests.tsx`).
 - After a wait, move the focus only if `wentOnFrom` (`components/focus.ts`) says no.
 - In charts, keep `axisTick.interval: 0`, or the shading of a gap lands on the wrong
   days. Send unknown periods at the start or end of a range as `null`, because a chart
