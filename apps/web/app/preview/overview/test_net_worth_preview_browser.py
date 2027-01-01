@@ -561,17 +561,30 @@ def watch_motion(tab: Page) -> None:
 
 
 @pytest.mark.parametrize("width", [1280, 360])
-def test_the_scene_settles_once(ready: Page, width: int) -> None:
+def test_the_scene_settles_once(
+    ready: Page,
+    gates: dict[str, Event],  # noqa: F811
+    width: int,
+) -> None:
     ready.set_viewport_size({"width": width, "height": 900})
     ready.emulate_media(reduced_motion="no-preference")
     watch_motion(ready)
-    ready.goto("/overview", wait_until="networkidle")
+    gates["overview"].clear()
+    ready.goto("/overview", wait_until="commit")
+    expect(ready.get_by_text("Loading net worth…").first).to_be_visible()
+    gates["overview"].set()
+    ready.wait_for_load_state("networkidle")
     expect(ready.locator(".hills-birds")).to_be_visible()
     names = "started.map(([name]) => name).filter(n => n.startsWith('settle')).sort()"
     expected = ["settle-birds", "settle-hills", "settle-sun"]
     wait_until(ready, f"{names}.length >= {len(expected)}")
     for name, duration, delay, iterations in ready.evaluate("started"):
-        assert duration + delay <= 3500 and iterations == 1, name
+        # The bars pulse for as long as something loads, and then they are gone.
+        if name != "pulse":
+            assert duration + delay <= 3500 and iterations == 1, name
+    assert not ready.evaluate(
+        "document.getAnimations().some(each => each.animationName === 'pulse')"
+    )
     ready.wait_for_timeout(3500)
     # Nothing starts again when a month or a period is picked.
     point_at(ready, 9)
