@@ -1,11 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   syntheticTransactionAccounts as accounts,
   syntheticTransactions as items,
 } from "../transactions/transactions.fixtures";
 import type { TransactionRecord } from "../transactions/transactions.types";
 import { RecentActivity } from "./recent-activity";
+
+// Dates of another year are shown with the year.
+beforeEach(() => void vi.useFakeTimers({ now: new Date("2026-12-28T12:00") }));
+afterEach(() => void vi.useRealTimers());
 
 const shown = (change: Partial<TransactionRecord>) =>
   renderToStaticMarkup(
