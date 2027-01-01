@@ -1,153 +1,36 @@
 {
   "overview": {
     "day": "2026-01-01",
-    "net_worth": "21429.52",
+    "net_worth": "26929.52",
     "coverage": {
-      "included": 4,
+      "included": 5,
       "total": 5
     }
   },
-  "accounts": [
-    {
-      "id": "00000000-0000-0000-0000-000000000065",
-      "name": "Main checking",
-      "kind": "checking",
-      "balance": {
-        "amount": "4285.50",
-        "currency": "USD",
-        "as_of": "2026-01-01"
-      }
-    },
-    {
-      "id": "00000000-0000-0000-0000-000000000068",
-      "name": "Vacation savings",
-      "kind": "savings",
-      "balance": {
-        "amount": null,
-        "currency": "USD",
-        "as_of": "2026-01-01"
-      }
-    },
-    {
-      "id": "00000000-0000-0000-0000-000000000069",
-      "name": "Brokerage",
-      "kind": "investment",
-      "balance": {
-        "amount": "17786.20",
-        "currency": "USD",
-        "as_of": "2026-01-01"
-      }
-    },
-    {
-      "id": "00000000-0000-0000-0000-000000000067",
-      "name": "Rewards card",
-      "kind": "credit_card",
-      "balance": {
-        "amount": "642.18",
-        "currency": "USD",
-        "as_of": "2026-01-01"
-      }
-    }
-  ],
   "trends": {
     "total": {
       "spending": "3283.13"
     },
     "coverage": {
-      "included": 3,
+      "included": 5,
       "total": 5
     },
     "months": [
       {
         "period": "2025-12",
-        "partial": true
-      }
-    ],
-    "categories": [
-      {
-        "category": "housing",
-        "amount": "1450.00"
-      },
-      {
-        "category": "transport",
-        "amount": "1043.35"
-      },
-      {
-        "category": "groceries",
-        "amount": "264.70"
-      },
-      {
-        "category": "utilities",
-        "amount": "190.55"
-      },
-      {
-        "category": "shopping",
-        "amount": "151.95"
-      },
-      {
-        "category": "dining",
-        "amount": "118.60"
-      },
-      {
-        "category": "health",
-        "amount": "35.00"
-      },
-      {
-        "category": "entertainment",
-        "amount": "28.98"
+        "partial": false
       }
     ]
   },
   "transactions": [
     {
-      "id": "92637d90-1e9c-5d24-8ed4-5e9f58a5882b",
-      "account_id": "00000000-0000-0000-0000-000000000065",
-      "merchant": "Pharmacy",
-      "amount": "-12.40",
-      "currency": "USD",
-      "posted_on": "2025-12-31",
-      "status": "pending",
-      "provider_category": "health",
-      "exclusion": {
-        "kind": "pending",
-        "counterpart_account_id": null
-      }
-    },
-    {
-      "id": "2292c583-e438-5319-baf5-43458c4f3604",
-      "account_id": "00000000-0000-0000-0000-000000000067",
-      "merchant": "Card payment",
-      "amount": "528.67",
-      "currency": "USD",
-      "posted_on": "2025-12-26",
-      "status": "posted",
-      "provider_category": "card_payment",
-      "exclusion": {
-        "kind": "card_payment",
-        "counterpart_account_id": "00000000-0000-0000-0000-000000000065"
-      }
-    },
-    {
       "id": "c749c7f5-d3fd-565d-82e6-85bc97483a77",
-      "account_id": "00000000-0000-0000-0000-000000000067",
-      "merchant": "Cafe",
+      "merchant": "Café",
       "amount": "-12.80",
       "currency": "USD",
       "posted_on": "2025-12-23",
       "status": "posted",
-      "provider_category": "dining",
-      "exclusion": null
-    },
-    {
-      "id": "c8c2348f-0819-59ee-aaa2-edccaaada5ff",
-      "account_id": "00000000-0000-0000-0000-000000000067",
-      "merchant": "Fuel",
-      "amount": "-41.75",
-      "currency": "USD",
-      "posted_on": "2025-12-22",
-      "status": "posted",
-      "provider_category": "transport",
-      "exclusion": null
+      "provider_category": "dining"
     }
   ]
 }

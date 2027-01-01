@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import HomePage, { generateMetadata } from "../../page";
+import { Excerpts } from "./excerpts";
+import excerpts from "./excerpts.json";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: () => {} }),
@@ -23,24 +25,15 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 const html = async () => renderToStaticMarkup(await HomePage());
 const links = async () =>
   [...(await html()).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map(
-    ([, href, label]) => [label, href],
+    ([, href, label]) => [label.replace(/<[^>]*>/g, ""), href],
   );
 const text = async () => (await html()).replace(/<[^>]*>/g, " ");
 
-it("shows signs from the static transactions and account names", async () => {
-  const page = await html();
-  expect(page).toMatch(/Pharmacy.*lucide-clock.*Pending.*Money out /);
-  expect(page).toMatch(
-    /Card payment.*lucide-arrow-right-left.*Main checking to Rewards card.*Moved .*>\$528\.67</,
-  );
-  expect(page).not.toContain("Not counted");
-});
-
 it("invites once to the demo and says that its data is made up", async () => {
   expect(await html()).toMatch(
-    /<h1[^>]*>Your money, in one clear view\.<\/h1>/,
+    /<h1[^>]*>Your money, <br\/>in one clear view\.<\/h1>/,
   );
-  expect(await text()).toContain("Made-up data · No sign-in needed");
+  expect(await text()).toContain("Sample data · No sign-in needed");
   expect(await links()).toEqual([
     ["Try the demo", "/overview"],
     ["What do I own?", "/overview"],
@@ -80,18 +73,30 @@ it("offers accounts by invitation only", async () => {
   expect(await text()).not.toMatch(/sign up|create an account|waitlist/i);
 });
 
-it("shows what is unknown and what is partial", async () => {
+it("gives each question a figure, its date and what it covers", async () => {
   const page = (await text()).replace(/\s+/g, " ");
-  expect(page).toContain("Net worth, as of Jan 1, 2026");
+  const { overview, trends, transactions } = excerpts;
+  expect(overview.coverage).toEqual({ included: 5, total: 5 });
+  expect(trends.coverage).toEqual({ included: 5, total: 5 });
+  expect(transactions).toHaveLength(1);
+  for (const excerpt of [
+    "Overview What do I own? $26,929.52 Net worth · Jan 1, 2026 5 accounts",
+    "Trends Where did it go? $3,283.13 Spent · December 2025 5 accounts",
+    "Transactions What was that charge? Money out -$12.80 Café · Dec 23, 2025 Dining · Posted",
+  ])
+    expect(page).toContain(excerpt);
+  expect(page).not.toMatch(/partial|unavailable/i);
+});
+
+it("says so when the demo knows only a part", () => {
+  const partial = structuredClone(excerpts);
+  partial.overview.coverage.included = 4;
+  partial.trends.coverage.included = 3;
+  partial.trends.months[0].partial = true;
+  const page = renderToStaticMarkup(<Excerpts demo="" saved={partial} />);
   expect(page).toContain("Partial: 4 of 5 accounts included");
-  expect(page).toMatch(/Vacation savings Unavailable/);
-  expect(page.match(/Unavailable/g)).toHaveLength(1);
-  expect(page).toContain("Spent in December 2025 (partial)");
   expect(page).toContain("Partial: 3 of 5 accounts included");
-  // The rows add up to the total above them.
-  expect(page).toContain(
-    "Housing $1,450.00 Transport $1,043.35 Groceries $264.70 Utilities $190.55 4 more $334.53",
-  );
+  expect(page).toContain("Spent · December 2025 (partial)");
 });
 
 it("has its own link preview", () => {
@@ -125,7 +130,7 @@ describe("the private site", () => {
         "https://demo.example/transactions",
       ]),
     );
-    expect(await text()).toContain("Made-up data");
+    expect(await text()).toContain("Sample data");
   });
 
   it.each([undefined, "http://demo.example", "https://demo.example/x", "/"])(
@@ -139,7 +144,7 @@ describe("the private site", () => {
         "How it was built",
         "Code on GitHub",
       ]);
-      expect(await text()).not.toMatch(/demo|made-up|\$/i);
+      expect(await text()).not.toMatch(/demo|sample|\$/i);
     },
   );
 
