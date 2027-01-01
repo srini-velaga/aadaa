@@ -150,6 +150,13 @@ export function useChanges<List>(
     void readAgain().finally(() => wait(false));
   }
 
+  /** Hides what the last change did. The list takes the focus of the button. */
+  function dismiss() {
+    if (place.current) place.current.tabIndex = -1;
+    place.current?.focus({ preventScroll: true });
+    setChanged(undefined);
+  }
+
   /** Opens a form, or a question whose button with `target` gets the focus. */
   function open(key: string | undefined, target?: string) {
     edit(key);
@@ -177,6 +184,7 @@ export function useChanges<List>(
     run,
     saveForm,
     readAgain,
+    dismiss,
     place,
     /** For a button that waits while something is saved. */
     button: (press: () => void) =>

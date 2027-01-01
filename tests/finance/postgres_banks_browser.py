@@ -446,7 +446,7 @@ def test_browser_bank_connections(
         for name in ("Everyday Checking", "Rewards Card"):
             row = card.get_by_role("article", name=name)
             row.get_by_role("button", name="Archive").click()
-            row.get_by_role("button", name="Confirm archive").click()
+            row.get_by_role("button", name="Archive account").click()
             expect(main.get_by_text(f"{name} archived.")).to_be_focused()
             expect(row).to_have_count(0)
         expect(card).to_have_count(0)
@@ -643,7 +643,7 @@ def test_browser_free_bank_links(
         for name in ("Everyday Checking", "Rewards Card"):
             row = card.get_by_role("article", name=name)
             row.get_by_role("button", name="Archive").click()
-            row.get_by_role("button", name="Confirm archive").click()
+            row.get_by_role("button", name="Archive account").click()
             expect(row).to_have_count(0)
         expect(section).to_have_count(0)
         page.reload()

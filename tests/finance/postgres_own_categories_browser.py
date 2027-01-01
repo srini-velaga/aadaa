@@ -79,7 +79,7 @@ def test_browser_own_categories(
         assert_fits(page, "details with a new category")
         shot("new-phone", 1000)
         name_field.press("Enter")
-        expect(detail.get_by_text("Category saved.")).to_be_visible()
+        expect(detail.get_by_text("moved to Pets.")).to_be_visible()
         expect(category.locator("option:checked")).to_have_text("Pets")
         shot("added-phone", 1000)
 

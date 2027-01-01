@@ -156,6 +156,7 @@ export function PaymentList({
   const focus = useRef<string | null | undefined>(selected);
   const rows = useRef(new Map<string, HTMLButtonElement>());
   const undo = useRef<HTMLButtonElement>(null);
+  const tile = useRef<HTMLDivElement>(null);
   const unsure = useRef(false);
   const shown = useRef(editing);
   useEffect(() => {
@@ -283,7 +284,7 @@ export function PaymentList({
     );
   }
   return (
-    <div className={card + " relative tabular-nums"}>
+    <div ref={tile} className={card + " relative tabular-nums"}>
       {failed && (
         <span
           role="alert"
@@ -420,6 +421,20 @@ export function PaymentList({
             }}
           >
             Undo
+          </button>
+          <button
+            type="button"
+            className={action}
+            aria-disabled={busy}
+            onClick={() => {
+              if (busy) return;
+              // The list was there before the words, and stays.
+              if (tile.current) tile.current.tabIndex = -1;
+              tile.current?.focus({ preventScroll: true });
+              setChanged(undefined);
+            }}
+          >
+            Dismiss
           </button>
         </p>
       )}

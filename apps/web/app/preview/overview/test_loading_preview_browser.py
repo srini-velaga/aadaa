@@ -225,6 +225,9 @@ def test_staggered_reports(page: Page, gates: dict[str, Event], width: int) -> N
     expect(scene).not_to_contain_text("$")
     status = main.get_by_role("status").filter(has_text="Loading")
     expect(status).to_have_count(1)
+    bar = scene.locator('span[aria-hidden="true"]').first
+    expect(bar).to_be_visible()
+    expect(bar).to_have_css("animation-name", "none" if width == 390 else "pulse")
     # What is below waits until the height of the summary is known.
     expect(main.locator("[data-tile]")).to_have_count(0)
     gates["overview"].set()
@@ -401,3 +404,67 @@ def test_alert_without_cash_flow_or_names(
     main.get_by_role("button", name="Try again: This month").click()
     expect(main.get_by_text("This month could not be loaded.")).to_have_count(0)
     expect(main.get_by_role("link", name="Paycheck arrived")).to_be_visible()
+
+
+@pytest.mark.parametrize("width", [1280, 360])
+def test_a_failed_section_can_be_tried_again(
+    page: Page, gates: dict[str, Event], width: int
+) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    for gate in gates.values():
+        gate.set()
+    gates["fail_transactions"] = Event()
+    page.goto("/overview", wait_until="networkidle")
+    main = page.get_by_role("main")
+    tile = main.get_by_role("region", name="Recent activity", exact=True)
+    again = tile.get_by_role("button", name="Try again: Recent activity")
+    expect(tile.get_by_role("heading", name="Recent activity")).to_be_visible()
+    expect(tile.get_by_role("alert")).to_have_text(
+        "Recent activity could not be loaded."
+    )
+    # What did load stays usable.
+    expect(main.locator(".scene")).to_contain_text("$1,300.00")
+    expect(main.get_by_role("region", name="Accounts", exact=True)).to_contain_text(
+        "Synthetic savings"
+    )
+    height = tile.evaluate("el => el.offsetHeight")
+
+    # Another failure gives the focus back to the button.
+    gates["fail_transactions"] = Event()
+    gates["transactions"].clear()
+    again.press("Enter")
+    expect(tile.get_by_text("Loading recent activity…")).to_have_count(1)
+    expect(again).to_have_count(0)
+    assert tile.evaluate("el => el.offsetHeight") == height
+    gates["transactions"].set()
+    expect(again).to_be_focused()
+
+    again.press("Enter")
+    expect(main.get_by_role("list", name="Recent activity")).to_be_visible()
+    loaded = main.get_by_role("status").filter(has_text="Recent activity loaded.")
+    expect(loaded).to_have_count(1)
+    expect(loaded).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(main.get_by_role("link", name="All transactions")).to_be_focused()
+
+
+def test_no_activity_yet_is_no_failure_and_no_zero(
+    page: Page, gates: dict[str, Event], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(
+        RESPONSES, "transactions", {"items": [], "next_cursor": None, "unsaved": []}
+    )
+    for gate in gates.values():
+        gate.set()
+    page.goto("/overview", wait_until="networkidle")
+    tile = page.get_by_role("region", name="Recent activity", exact=True)
+    expect(tile).to_contain_text(
+        "No transactions yet. New payments and deposits will appear here."
+    )
+    expect(tile).not_to_contain_text("$")
+    # The demo can't take a file.
+    expect(tile.get_by_role("link")).to_have_count(0)
+    expect(tile.get_by_role("alert")).to_have_count(0)
+    page.goto("/transactions", wait_until="networkidle")
+    main = page.get_by_role("main")
+    expect(main).to_contain_text("New payments and deposits will appear here.")

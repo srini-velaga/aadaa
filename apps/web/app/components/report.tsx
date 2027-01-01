@@ -4,12 +4,16 @@ import {
   Suspense,
   use,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useTransition,
   type ComponentType,
   type ReactNode,
+  type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
+import { PRIMARY_BUTTON_CLASS } from "./transactions/transactions.styles";
 
 // Route fallbacks show the same text. Only the section waiting on data announces it.
 export function Loading({
@@ -29,32 +33,59 @@ export function Loading({
   );
 }
 
+/** Names what failed, right where it belongs. What did load stays as it is. */
 export function Retry({
   name,
   retry,
   refreshed = false,
   announce = true,
+  place,
 }: {
   name: string;
   retry: () => void;
   announce?: boolean;
   /** Whether it can replace something that was in use. */
   refreshed?: boolean;
+  /** Has the focus while it is tried again, and gives it back after another failure. */
+  place?: RefObject<HTMLElement | null>;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (refreshed && document.activeElement === document.body)
       buttonRef.current?.focus({ preventScroll: true });
   }, [refreshed]);
+  // A layout effect, because it also runs when this was only hidden while it loaded.
+  useLayoutEffect(() => {
+    if (place?.current && document.activeElement === place.current)
+      buttonRef.current?.focus({ preventScroll: true });
+  }, [place]);
+  // The button goes away while it loads. What is around it takes the focus then.
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    return () => {
+      if (!button || document.activeElement !== button) return;
+      const around: HTMLElement[] = [];
+      for (let next = button.parentElement; next; next = next.parentElement)
+        around.push(next);
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body) return;
+        const home = around.find((each) => each.isConnected);
+        if (!home || home === document.body) return;
+        if (!home.hasAttribute("tabindex")) home.tabIndex = -1;
+        home.classList.add("outline-none");
+        home.focus({ preventScroll: true });
+      });
+    };
+  }, []);
   return (
-    <div className="rounded-2xl bg-danger p-4">
+    <div className="rounded-2xl bg-soft p-4">
       <p role={announce ? "alert" : undefined}>{name} could not be loaded.</p>
       <button
         ref={buttonRef}
         type="button"
         onClick={retry}
         aria-label={`Try again: ${name}`}
-        className="mt-3 min-h-11 rounded-full border border-ink px-5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2"
+        className={`${PRIMARY_BUTTON_CLASS} mt-3`}
       >
         Try again
       </button>
@@ -65,13 +96,19 @@ export function Retry({
 function Result<T>({
   request,
   failure,
+  onLoaded,
   children,
 }: {
   request: Promise<T | null>;
   failure: ReactNode;
+  onLoaded: (request: Promise<T | null>) => void;
   children: (data: T) => ReactNode;
 }) {
   const data = use(request);
+  const loaded = data !== null;
+  useEffect(() => {
+    if (loaded) onLoaded(request);
+  }, [loaded, request, onLoaded]);
   return data === null ? failure : children(data);
 }
 
@@ -159,17 +196,28 @@ export function Section<T>({
   failureWrapper?: ComponentType<{ name: string; children: ReactNode }>;
   children: (data: T) => ReactNode;
 }) {
-  return (
+  const place = useRef<HTMLParagraphElement>(null);
+  const [retried, setRetried] = useState(false);
+  const [loaded, setLoaded] = useState<Promise<T | null>>();
+  /** The button goes away, so the focus waits here, where the section will be. */
+  function tryAgain() {
+    flushSync(() => setRetried(true));
+    place.current?.focus({ preventScroll: true });
+    retry();
+  }
+  const section = (
     <Suspense fallback={fallback ?? <Loading name={name} />}>
       <Result
         request={request}
+        onLoaded={setLoaded}
         failure={
           <FailureWrapper name={name}>
             <Retry
               name={name}
-              retry={retry}
+              retry={tryAgain}
               refreshed={refreshed}
               announce={announceFailure}
+              place={place}
             />
           </FailureWrapper>
         }
@@ -177,6 +225,16 @@ export function Section<T>({
         {children}
       </Result>
     </Suspense>
+  );
+  return (
+    <>
+      {retried && (
+        <p ref={place} role="status" tabIndex={-1} className="sr-only">
+          {loaded === request ? `${name} loaded.` : ""}
+        </p>
+      )}
+      {section}
+    </>
   );
 }
 

@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import { Retry } from "../report";
 import { AlertCircle, Check, Ellipsis, ListChecks, X } from "lucide-react";
+import { Feedback } from "../feedback";
 import { CategoryPicker } from "./category-picker";
 import { ChangeSelection } from "./change-selection";
 import { DownloadControl } from "./download-control";
@@ -52,6 +53,7 @@ import {
 import {
   categoryLabel,
   countTransactions,
+  effectiveCategory,
   formatTransactionDate,
   isLeftOut,
   totalName,
@@ -308,9 +310,12 @@ export function TransactionExplorer({
   );
   const onLoadPageRef = useRef(onLoadPage);
   const stateRef = useRef(state);
+  // One that was just made is in the list by the time that it is saved.
+  const categoriesRef = useRef(categories);
   useEffect(() => {
     onLoadPageRef.current = onLoadPage;
     stateRef.current = state;
+    categoriesRef.current = categories;
   });
 
   /** Null once a newer request took over, or the explorer is gone. */
@@ -428,6 +433,14 @@ export function TransactionExplorer({
   const [changing, setChanging] = useState<readonly string[] | null>(null);
   const [changedMessage, setChangedMessage] = useState("");
   const [picking, setPicking] = useState<TransactionRecord | null>(null);
+  // The last category that was chosen for one transaction, and what it had before.
+  const [moved, setMoved] = useState<{
+    transaction: TransactionRecord;
+    before: string | null;
+    message: string;
+    undoing?: boolean;
+  } | null>(null);
+  const [news, setNews] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
   // What became of a file is told in "More", so it stays open until then.
   const [downloading, setDownloading] = useState(false);
@@ -468,6 +481,7 @@ export function TransactionExplorer({
     const { applied } = stateRef.current;
     const resolved = resolveFilters(next, applied);
     if (!sameFilters(resolved, applied)) {
+      forgetMove();
       onFiltersChange?.(resolved);
       void request(resolved, null);
     }
@@ -530,10 +544,14 @@ export function TransactionExplorer({
   async function saveCategory(
     transaction: TransactionRecord,
     categoryOverride: string | null,
+    undo = false,
   ) {
     const { id } = transaction;
     if (!onUpdateCategory || categorySaves.saves[id]?.status === "saving")
       return;
+    if (undo) setMoved((last) => last && { ...last, undoing: true });
+    else setMoved(null);
+    setNews("");
     const record = (status: CategorySaveStatus) =>
       categorySaves.record(transaction, status);
 
@@ -553,6 +571,7 @@ export function TransactionExplorer({
     }
     if (!result.ok) {
       record({ status: "failed", categoryOverride, error: result.error });
+      setMoved((last) => last && { ...last, undoing: false });
       return;
     }
     showSaved(id, { categoryOverride, ...result.change });
@@ -566,14 +585,60 @@ export function TransactionExplorer({
     // Only the API knows what belongs to a watch.
     const page = watch && stillMatches ? await refreshed : undefined;
     const left = !!page && hasLeft(page, transaction);
-    record({
-      status: "saved",
-      message: !stillMatches
-        ? "Category saved. It no longer matches your category filter, so it leaves the list."
-        : left && watch
-          ? `Category saved. It is no longer part of ${watch.name}, so it leaves the list.`
-          : "Category saved.",
-    });
+    const now = categoryLabel(
+      effectiveCategory({ ...transaction, ...result.change, categoryOverride }),
+      categoriesRef.current,
+    );
+    const same = categoryOverride === transaction.categoryOverride;
+    const name = transactionName(transaction);
+    const message = [
+      same
+        ? `${name} is in ${now}.`
+        : `${name} moved ${undo ? "back " : ""}to ${now}.`,
+      !stillMatches
+        ? "It no longer matches your category filter, so it leaves the list."
+        : left &&
+          watch &&
+          `It is no longer part of ${watch.name}, so it leaves the list.`,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    record({ status: "saved", message });
+    // The details say it themselves while they are open.
+    if (openedRef.current !== id) setNews(message);
+    // Choosing the same again leaves nothing to take back.
+    if (undo || same) {
+      // Undo goes away with the focus on it, which then belongs to the row.
+      const focused = lastFocus.current;
+      lastFocus.current = null;
+      flushSync(() =>
+        // Another one can have moved while this was on its way.
+        setMoved((last) => (last?.transaction.id === id ? null : last)),
+      );
+      if (document.activeElement !== document.body) lastFocus.current = focused;
+      else if (undo) focusRow(id);
+    } else
+      setMoved({ transaction, before: transaction.categoryOverride, message });
+  }
+
+  /** The row itself, or the results if a change took it out of the list. */
+  function focusRow(id: string) {
+    const row = explorerRef.current?.querySelector<HTMLElement>(
+      `[data-transaction-id="${CSS.escape(id)}"]`,
+    );
+    (row ?? headingRef.current)?.focus({ preventScroll: true });
+  }
+
+  /** Something else happened since, so it is no longer the last change. */
+  function forgetMove() {
+    setMoved(null);
+    setNews("");
+  }
+
+  function undoCategory() {
+    if (!moved) return;
+    const transaction = latestVersion(state, moved.transaction);
+    void saveCategory(transaction, moved.before, true);
   }
 
   async function saveLeftOut(transaction: TransactionRecord, leftOut: boolean) {
@@ -669,6 +734,7 @@ export function TransactionExplorer({
   async function saveRule(transaction: TransactionRecord, choice: RuleChoice) {
     const { id } = transaction;
     if (!rules || ruleSaves.saves[id]?.status === "saving") return;
+    forgetMove();
     // It also settles an earlier choice for this one alone.
     categorySaves.settle(id);
     ruleSaves.record(transaction, { status: "saving", ...choice });
@@ -727,6 +793,7 @@ export function TransactionExplorer({
       if (saves[transaction.id]?.status === "saved") dismiss(transaction.id);
     for (const [key, save] of Object.entries(transferSaves.saves))
       if (save.status === "saved") transferSaves.dismiss(key);
+    forgetMove();
     if (!opened && document.activeElement instanceof HTMLElement)
       origin.current = document.activeElement;
     setOpened(transaction);
@@ -735,6 +802,10 @@ export function TransactionExplorer({
   // The browser returns focus to the row. If the list was replaced meanwhile,
   // focus is only lost once the dialog is gone, so check after it unmounts.
   const isOpen = selected !== null;
+  const openedRef = useRef<string>(undefined);
+  useEffect(() => {
+    openedRef.current = opened?.id;
+  });
   useEffect(() => {
     if (!isOpen) return;
     const heading = headingRef.current;
@@ -981,6 +1052,9 @@ export function TransactionExplorer({
         />
       ))}
 
+      <p role="status" className="sr-only">
+        {news}
+      </p>
       {(!recurringOnly || recurring) && (
         <TransactionResults
           recurringOnly={recurringOnly}
@@ -1006,6 +1080,27 @@ export function TransactionExplorer({
             headingRef.current?.focus();
           }}
           onChangeCategory={onUpdateCategory && setPicking}
+          start={importLink}
+          feedback={
+            moved && moved.transaction.id !== selected?.id
+              ? {
+                  id: moved.transaction.id,
+                  shown: (
+                    <Feedback
+                      announce={false}
+                      busy={moved.undoing}
+                      onUndo={undoCategory}
+                      onDismiss={() => {
+                        flushSync(forgetMove);
+                        focusRow(moved.transaction.id);
+                      }}
+                    >
+                      {moved.message}
+                    </Feedback>
+                  ),
+                }
+              : undefined
+          }
           selection={
             ticks && selection
               ? {
@@ -1078,6 +1173,7 @@ export function TransactionExplorer({
               categorySaves.settle(id);
               ruleSaves.settle(id);
             }
+            forgetMove();
             tick([]);
             setChangedMessage(message);
             void refresh();
@@ -1131,6 +1227,11 @@ export function TransactionExplorer({
             onUpdateCategory
               ? (categoryOverride) =>
                   void saveCategory(selected, categoryOverride)
+              : undefined
+          }
+          undo={
+            moved?.transaction.id === selected.id
+              ? { to: moved.before, run: undoCategory }
               : undefined
           }
           ruleSave={ruleSaves.saves[selected.id]}

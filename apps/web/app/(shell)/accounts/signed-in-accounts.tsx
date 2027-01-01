@@ -164,16 +164,19 @@ export default function SignedInAccounts({
     setBanks({ list, refusal, expected });
   }, [setBanks, list, refusal, expected]);
 
-  const { status, say, archive, restore } = useArchiving(source);
-  const actions = {
+  const { status, say, archive, restore } = useArchiving({
     ...source,
-    onArchiveAccount: archive,
-    onRestoreAccount: async (input: { accountId: string }) => {
-      const result = await restore!(input);
+    async onRestoreAccount(input) {
+      const result = await source.onRestoreAccount!(input);
       // An account of a disconnected bank gets its place there back.
       if (result.ok) banks.read().catch(ignoreEnded);
       return result;
     },
+  });
+  const actions = {
+    ...source,
+    onArchiveAccount: archive,
+    onRestoreAccount: restore,
     onOpenForecast: (id: string) =>
       sendToForecast({ sessionId: session.getSnapshot().sessionId }, id),
   };

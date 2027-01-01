@@ -1,14 +1,8 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-  type Ref,
-} from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Feedback } from "../feedback";
 import { TILE_CLASS } from "../transactions/transactions.styles";
 import { CreateManualAccountForm } from "./create-manual-account-form";
 import { ManualAccountItem } from "./manual-account-item";
@@ -74,54 +68,77 @@ function AccountsTile({
 
 /**
  * Tells what archiving or restoring did, because the account moves away with its own
- * message, and what else happened to the accounts below.
+ * message, and what else happened to the accounts below. An archive can be undone here,
+ * and later under “Archived accounts”.
  */
 export function useArchiving({
   onArchiveAccount,
   onRestoreAccount,
 }: Pick<ManualAccountCallbacks, "onArchiveAccount" | "onRestoreAccount">) {
-  const [archived, setArchived] = useState<string | null>(null);
+  const [told, setTold] = useState<{
+    message: string;
+    /** What was archived, if that can be undone. */
+    archived?: ArchiveManualAccountInput;
+    problem?: string;
+  } | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const ref = useRef<HTMLParagraphElement>(null);
+  const message = told?.message;
   useEffect(() => {
-    if (archived) ref.current?.focus();
-  }, [archived]);
-  const telling =
-    (action: ManualAccountCallbacks["onArchiveAccount"]) =>
-    async (input: ArchiveManualAccountInput) => {
-      setArchived(null);
-      const result = await action(input);
-      if (result.ok) setArchived(result.message);
-      return result;
-    };
+    if (message) ref.current?.focus();
+  }, [message]);
+  const say = (message: string | null) => setTold(message ? { message } : null);
+  async function archive(input: ArchiveManualAccountInput) {
+    setTold(null);
+    const result = await onArchiveAccount(input);
+    if (result.ok)
+      setTold({
+        message: result.message,
+        archived: onRestoreAccount && input,
+      });
+    return result;
+  }
+  async function restore(input: ArchiveManualAccountInput) {
+    setTold(null);
+    const result = await onRestoreAccount!(input);
+    if (result.ok) say(result.message);
+    return result;
+  }
+  async function undo(input: ArchiveManualAccountInput) {
+    setUndoing(true);
+    const failed = (problem: string) =>
+      setTold((last) => last && { ...last, problem });
+    try {
+      const result = await onRestoreAccount!(input);
+      if (result.ok) say(result.message);
+      else failed(result.error);
+    } catch {
+      failed("We could not confirm that it is back. Undo it again to be sure.");
+    } finally {
+      setUndoing(false);
+    }
+  }
+  const archived = told?.archived;
   return {
-    status: <ArchiveStatus ref={ref}>{archived}</ArchiveStatus>,
-    say: setArchived,
-    archive: telling(onArchiveAccount),
-    restore: onRestoreAccount && telling(onRestoreAccount),
+    status: (
+      <Feedback
+        ref={ref}
+        busy={undoing}
+        problem={told?.problem}
+        onUndo={archived && (() => void undo(archived))}
+        onDismiss={() => {
+          // The buttons go away, and the place of the words stays.
+          ref.current?.focus();
+          setTold(null);
+        }}
+      >
+        {message}
+      </Feedback>
+    ),
+    say,
+    archive,
+    restore: onRestoreAccount && restore,
   };
-}
-
-function ArchiveStatus({
-  ref,
-  children,
-}: {
-  ref: Ref<HTMLParagraphElement>;
-  children: string | null;
-}) {
-  return (
-    <p
-      ref={ref}
-      role="status"
-      tabIndex={-1}
-      className={
-        children
-          ? "rounded-2xl border border-action bg-white px-4 py-3 text-sm leading-6 wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-          : "sr-only"
-      }
-    >
-      {children}
-    </p>
-  );
 }
 
 /** The accounts that the owner keeps, those without a bank tile, and archived ones. */

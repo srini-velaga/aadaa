@@ -811,7 +811,9 @@ def test_browser_answers_transfers(
         for category, listed in (("Groceries", 0), ("Use original (Income)", 1)):
             detail.get_by_label("Your category").select_option(label=category)
             detail.get_by_role("button", name="Save category").click()
-            expect(detail).to_contain_text("Category saved.")
+            expect(
+                detail.get_by_role("status").filter(has_text=" moved to ")
+            ).to_be_visible()
             expect(pairs.filter(has_text="Until you answer")).to_have_count(listed)
         page.keyboard.press("Escape")
         first.get_by_role("button", name=yes).click()
@@ -844,7 +846,9 @@ def test_browser_answers_transfers(
             open_side("Card bill", "Synthetic shop")
             detail.get_by_label("Your category").select_option(label=category)
             detail.get_by_role("button", name="Save category").click()
-            expect(detail).to_contain_text("Category saved.")
+            expect(
+                detail.get_by_role("status").filter(has_text=" moved to ")
+            ).to_be_visible()
             page.keyboard.press("Escape")
             open_side("Synthetic shop", "Card bill")
             expect(detail).to_contain_text("Your category")
@@ -978,7 +982,9 @@ def test_private_recurring(
         detail = page.get_by_role("dialog")
         detail.get_by_label("Your category").select_option(label="Transfer")
         detail.get_by_role("button", name="Save category").click()
-        expect(detail).to_contain_text("Category saved.")
+        expect(
+            detail.get_by_role("status").filter(has_text=" moved to ")
+        ).to_be_visible()
         page.keyboard.press("Escape")
         expect(rows).to_have_count(0)
         expect(bar).to_contain_text("0 selected")

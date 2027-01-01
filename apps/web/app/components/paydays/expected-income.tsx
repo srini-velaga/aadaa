@@ -523,6 +523,18 @@ function Income({
               Undo
             </button>
           )}
+          <button
+            className={action}
+            {...button(() => {
+              // The button goes away with the words.
+              const place = tile.current ?? suggestionTile.current;
+              if (place) place.tabIndex = -1;
+              place?.focus({ preventScroll: true });
+              setChanged(undefined);
+            })}
+          >
+            Dismiss
+          </button>
         </p>
       )}
     </>

@@ -30,7 +30,7 @@ A page without figures has no scene. [Settings](<../apps/web/app/(shell)/setting
 
 Overview has net worth, what needs a decision, the accounts, the month so far and recent activity. The rest of spending, cash flow and what is coming are on [Trends](#trends).
 
-Build tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
+Build tiles from [Tile](../apps/web/app/components/overview/tile.tsx). Its header names the dates that the tile covers and links to the page with everything. Give each tile a minimum height near its usual one, so that loading, failing and trying again move nothing else. Tiles that use the same request fail together, and the others stay. A tile keeps its title in each of these states. Put the content of an ink tile in `on-ink`, which turns the usual text, link and focus colors into their light versions.
 
 A list that a tile cuts short ends in one entry for the rest, such as “4 more”, with the exact sum. Pressing it lists them.
 
@@ -153,7 +153,7 @@ The [first visit](../apps/web/app/components/overview/first-visit.tsx) is a stat
 
 Adding and managing accounts opens [a sheet](../apps/web/app/components/sheet.tsx) over Overview, from the right on desktop and from the bottom on phones. There is no page of its own for either.
 
-- “Add account” beside the accounts opens the three ways to add one directly. “Manage banks & accounts” below them opens the banks with their accounts, those kept by hand, and the archived ones, folded, with “Restore”. When the account's bank is read again through a new connection, “Restore” first says that the money could count twice.
+- “Add account” beside the accounts opens the three ways to add one directly. “Manage banks & accounts” below them opens the banks with their accounts, those kept by hand, and the archived ones, folded, with “Restore”. “Archive” asks first: the account disappears from Overview and its totals, its transactions stay, and it can be restored under “Archived accounts”. Afterwards “Savings archived.” offers “Undo” and “Dismiss”. When the account's bank is read again through a new connection, “Restore” first says that the money could count twice.
 - The page behind it stays where it was and can't be reached meanwhile. The title gets the focus, Tab stays in the sheet, and Escape, Close, the browser's Back and a press beside it close it. The focus returns to what opened it. Typed text and a bank that is being connected stay until the page is left.
 - Leaving a way to add an account closes the sheet when Overview opened that way, and otherwise goes back to managing. A failure to read the banks offers “Try again” in both places.
 - After every change Overview reads its figures and accounts again, with the old ones in place until then.
@@ -357,7 +357,20 @@ Follow Overview and Accounts for new displays.
 - Write **Dec 4, 2026** with [formatTransactionDate](../apps/web/app/components/transactions/transactions.format.ts). It preserves the calendar day across time zones.
 - Write **$1,234.50** with [formatExactAmount](../apps/web/app/components/charts/charts-format.ts), the source currency and `en-US`. For a single transaction, pass the decimal string through to preserve extra precision. Use `roundAmount` first for totals, balances and the value of a position, to the currency's digits, because one brokerage balance with four decimals would put them on net worth: [money](../apps/web/app/components/overview/format.ts) does both. Round the price of a position to 6 decimals, counted after the leading zeros of a price under 1. An amount that would read as zero keeps its digits. Use tabular digits to align figures. Transactions adds a plus sign for money in, such as **+$1,234.50**. [Accounts](../apps/web/app/components/accounts/accounts.tsx) spells out debt direction with “owed” or “credit in your favor”.
 
-Plan four states for every data view. For **loading**, show the title and reserve space for the figures immediately. Leave amounts blank. Share the placeholder between the route and [Report](../apps/web/app/components/report.tsx). Only the page announces each loading section. For **failed**, name the failed section and offer “Try again”. For **empty**, explain what would appear there after a successful request with no records. For **partial**, keep known values visible and explain gaps beside them.
+Plan four states for every data view.
+
+- **Loading:** show the title and reserve space for the figures immediately, with the quiet bars of [Placeholder](../apps/web/app/components/placeholder.tsx). Never show an amount or say that something is empty yet. Share the placeholder between the route and [Report](../apps/web/app/components/report.tsx). Only the page announces each loading section.
+- **Failed:** name the failed section and offer “Try again” in it. Keep the others usable and leave technical details out. The focus stays in the section, on the button after another failure and on “Recent activity loaded.” after a success.
+- **Empty:** after a successful request with no records, explain what will appear there and offer one step that helps, such as “Import transactions”. Zero is a known amount, “Unavailable” is an unknown one, and a filter without matches offers “Clear filters”. The first data of a new bank is on its way, not empty.
+- **Partial:** keep known values visible and explain gaps beside them.
+
+### After a change
+
+- Say what changed next to it, with [Feedback](../apps/web/app/components/feedback.tsx): “Corner Café moved to Dining.” with “Undo” and “Dismiss”. It never lies over a control or goes away by itself, and only the last change has one. “Undo” brings back what was there before, and a failure says so and leaves it possible.
+- Announce it once. “Undo” and “Dismiss” give the focus back to the row, or to the results when the row left the list.
+- After “Dismiss” there is still a way back, such as choosing the category again or “Restore” in the archive.
+- Don’t confirm ordinary navigation. Signing out happens at once.
+- Deleting something for good asks first and names what is lost.
 
 ## Color and contrast
 

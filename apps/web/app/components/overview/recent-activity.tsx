@@ -3,6 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { CategoryIcon } from "../category";
+import { ImportLink } from "../csv-import/import-link";
 import { useCategories } from "../category-list";
 import {
   displayRows,
@@ -13,6 +14,7 @@ import {
 import {
   amountDirection,
   effectiveCategory,
+  NO_ACTIVITY,
   transactionName,
 } from "../transactions/transactions.format";
 import type {
@@ -24,20 +26,32 @@ import { RowContent, rowsClass, Tile } from "./tile";
 
 const SHOWN = 3;
 
+const importClass =
+  "mt-1 -mb-2 inline-flex min-h-11 items-center gap-1.5 self-start rounded-lg text-sm font-semibold text-action underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
+
 /** The latest few transactions. Everything about them is on their own page. */
 export function RecentActivity({
   items,
   accounts,
   scope,
+  canImport = false,
 }: {
   items: readonly TransactionRecord[];
   accounts: readonly TransactionAccountOption[] | null;
   /** Which accounts they are from, unless that is all of them. */
   scope: string | null;
+  /** Links to the import of a file, which only signed-in owners have. */
+  canImport?: boolean;
 }) {
   const categories = useCategories();
   const rows = displayRows(items).slice(0, SHOWN);
-  if (rows.length === 0) return null;
+  if (rows.length === 0)
+    return (
+      <Tile name="Recent activity" size="No activity">
+        <p className="mt-2 leading-7 text-muted">{`${NO_ACTIVITY.title}. ${NO_ACTIVITY.text}`}</p>
+        {canImport && <ImportLink className={importClass} />}
+      </Tile>
+    );
   return (
     <Tile name="Recent activity" note={scope}>
       <ul

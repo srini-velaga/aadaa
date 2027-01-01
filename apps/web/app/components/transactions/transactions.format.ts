@@ -246,3 +246,9 @@ export function describeExclusion(
     counterpart ? ` (${direction} ${counterpart})` : ""
   }, so it is not income or spending.`;
 }
+
+/** Before the first transaction. A search that finds nothing says something else. */
+export const NO_ACTIVITY = {
+  title: "No transactions yet",
+  text: "New payments and deposits will appear here.",
+} as const;

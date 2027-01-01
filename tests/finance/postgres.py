@@ -1580,7 +1580,7 @@ def test_browser_manual_preview() -> None:
         page.get_by_label("Simulate slow save").check()
         archive = card.get_by_role("button", name="Archive", exact=True)
         archive.press("Enter")
-        confirm = card.get_by_role("button", name="Confirm archive")
+        confirm = card.get_by_role("button", name="Archive account")
         confirm.press("Enter")
         expect(archive).to_be_disabled()
         page.get_by_role("button", name="Reset fixtures").click()
@@ -1716,7 +1716,7 @@ def test_browser_manual_preview_races() -> None:
                     (a) => a.textContent?.includes("Pinecrest Household Checking"),
                 );
                 const confirm = [...article.querySelectorAll("button")].find(
-                    (b) => b.textContent?.includes("Confirm archive"),
+                    (b) => b.textContent?.includes("Archive account"),
                 );
                 const reset = [...document.querySelectorAll("button")].find(
                     (b) => b.textContent?.includes("Reset fixtures"),
@@ -1904,7 +1904,7 @@ def test_browser_manual_preview_races() -> None:
                 const article = [...document.querySelectorAll("article")]
                     .find((a) => a.textContent?.includes("Single Rename Only"));
                 const confirm = [...article.querySelectorAll("button")]
-                    .find((b) => b.textContent?.includes("Confirm archive"));
+                    .find((b) => b.textContent?.includes("Archive account"));
                 confirm.click();
                 confirm.click();
             }"""

@@ -312,8 +312,13 @@ function Activity({
   covered,
   recent,
   accounts,
+  signedIn,
+  arriving,
 }: {
   source: OverviewSource;
+  signedIn: boolean;
+  /** Whether a bank still sends its first balances, and transactions after them. */
+  arriving: boolean;
   kept: OverviewRequests["kept"];
   cashFlow: ReturnType<typeof useRequest<Schema["CashFlow"]>>;
   /** What tells the accounts that have activity. */
@@ -350,9 +355,16 @@ function Activity({
         fallback={<LoadingTile name="Recent activity" />}
         failureWrapper={FailedTile}
       >
-        {(items) => (
-          <RecentActivity items={items} accounts={accounts} scope={listed} />
-        )}
+        {(items) =>
+          items.length === 0 && (arriving || names?.length === 0) ? null : (
+            <RecentActivity
+              items={items}
+              accounts={accounts}
+              scope={listed}
+              canImport={signedIn}
+            />
+          )
+        }
       </Section>
     </div>
   );
@@ -488,7 +500,10 @@ function Page({
             {all?.length !== 0 && (
               <div
                 className={
-                  names?.length === 0 || latest?.length === 0 ? "" : columns
+                  names?.length === 0 ||
+                  (latest?.length === 0 && arriving.size > 0)
+                    ? ""
+                    : columns
                 }
               >
                 {names?.length !== 0 && (
@@ -539,6 +554,8 @@ function Page({
                   covered={covered}
                   recent={recent}
                   accounts={all ?? null}
+                  signedIn={signedIn}
+                  arriving={arriving.size > 0}
                 />
               </div>
             )}
