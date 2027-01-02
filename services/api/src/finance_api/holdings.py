@@ -20,7 +20,7 @@ from database.balances import accounts_on, latest_balances, shown_balances
 from database.holdings import load_all_holdings, load_holdings
 from database.models import AccountRow, Observation
 
-from .accounts import NOT_FOUND, Access, today
+from .accounts import NOT_FOUND, Access, _accounts, _labels, today
 from .demo import DemoAccess
 from .transactions import SIGN_IN
 
@@ -286,14 +286,8 @@ def _portfolio(conn: Connection, owner: UUID, *, demo: bool = False) -> Portfoli
         if account.kind == core.AccountType.INVESTMENT and account.archived_at is None
     ]
     entries = {row.account_id: row for row in conn.execute(latest_balances(owner, day))}
-    labels = {
-        row.id: row
-        for row in conn.execute(
-            select(AccountRow.id, AccountRow.name, AccountRow.institution_name).where(
-                AccountRow.owner_id == owner
-            )
-        )
-    }
+    labels = {row.id: row for row in _accounts(conn, owner, demo=demo)}
+    names = _labels(conn, owner, list(labels.values()), demo=demo)
     # Every balance is from the one statement that also tells its time. An account that
     # was removed since the first statement is not part of it any more.
     accounts = [
@@ -316,7 +310,7 @@ def _portfolio(conn: Connection, owner: UUID, *, demo: bool = False) -> Portfoli
             status = "no_value"
         return PortfolioAccount(
             account_id=account.id,
-            name=labels[account.id].name,
+            name=names[account.id][0],
             institution_name=labels[account.id].institution_name,
             currency=account.currency,
             account_value=None if entry is None else _account_value(entry),

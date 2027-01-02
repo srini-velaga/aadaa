@@ -75,6 +75,7 @@ interface ManualAccountItemProps extends Omit<
 
 export function ManualAccountItem({
   account,
+  onNickname,
   onRenameAccount,
   onRecordBalance,
   onArchiveAccount,
@@ -90,7 +91,8 @@ export function ManualAccountItem({
   const [activePanel, setActivePanel] = useState<AccountActionPanel>("none");
   const [loadingHistory, retryHistory] = useTransition();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [renameDraft, setRenameDraft] = useState(account.name);
+  const original = account.originalName ?? account.name;
+  const [renameDraft, setRenameDraft] = useState(original);
   const [balanceDraft, setBalanceDraft] = useState<DatedBalanceDraft>({
     amount: "",
     asOfDate: today(),
@@ -177,7 +179,7 @@ export function ManualAccountItem({
     setFieldErrors({});
     setStatusMessage(null);
     if (panel === "rename") {
-      setRenameDraft(account.name);
+      setRenameDraft(original);
     }
     if (panel === "balance") {
       setBalanceDraft({
@@ -216,7 +218,7 @@ export function ManualAccountItem({
     if (busy || inFlightRef.current) return;
 
     setPanelError(null);
-    const validation = validateRenameAccount(account.name, renameDraft);
+    const validation = validateRenameAccount(original, renameDraft);
     if (!validation.ok) {
       setFieldErrors(validation.errors);
       invalidPanelRef.current = "rename";
@@ -944,9 +946,137 @@ export function ManualAccountItem({
 
       {historyOpen && !account.historyFailed ? (
         <div id={historyPanelId} className={PANEL_CLASS}>
+          {onNickname && account.originalName !== undefined && (
+            <NicknameEditor account={account} save={onNickname} />
+          )}
           <BalanceHistory {...account} />
         </div>
       ) : null}
     </article>
+  );
+}
+
+function NicknameEditor({
+  account,
+  save,
+}: {
+  account: ManualAccountRecord;
+  save: NonNullable<ManualAccountCallbacks["onNickname"]>;
+}) {
+  const [draft, setDraft] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const label = account.nickname ? "Edit nickname" : "Add nickname";
+  const editing = draft !== undefined;
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+  function close() {
+    setDraft(undefined);
+    setError("");
+    trigger.current?.focus();
+  }
+  async function submit(value: string) {
+    if (saving) return;
+    if ([...value.trim()].length > 100) {
+      setError("Use up to 100 characters.");
+      input.current?.focus();
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const result = await save(account.id, value.trim());
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setMessage(result.message);
+      close();
+    } catch {
+      setError("We could not confirm the change. Try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="mb-4 space-y-2">
+      <button
+        ref={trigger}
+        type="button"
+        className={ACTION_BUTTON_CLASS}
+        aria-expanded={draft !== undefined}
+        aria-disabled={saving}
+        onClick={() => {
+          if (saving) return;
+          setMessage("");
+          if (draft !== undefined) close();
+          else setDraft(account.nickname ?? "");
+        }}
+      >
+        <Pencil size={16} aria-hidden />
+        {label}
+      </button>
+      {message && <p role="status">{message}</p>}
+      {draft !== undefined && (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submit(draft);
+          }}
+        >
+          <p className="text-sm text-muted">
+            Original name: {account.originalName}
+            {account.mask && " · Ends in " + account.mask}
+          </p>
+          <label className={LABEL_CLASS}>
+            Nickname
+            <input
+              ref={input}
+              className={INPUT_CLASS}
+              value={draft}
+              readOnly={saving}
+              placeholder={account.originalName}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+          </label>
+          <p className="text-sm text-muted">
+            Use up to 100 characters. Leave blank to use the original name.
+          </p>
+          {error && (
+            <p role="alert" className={FIELD_ERROR_CLASS}>
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button className={SAVE_BUTTON_CLASS} disabled={saving}>
+              {saving ? "Saving…" : "Save nickname"}
+            </button>
+            <button
+              type="button"
+              className={ACTION_BUTTON_CLASS}
+              disabled={saving}
+              onClick={close}
+            >
+              Cancel
+            </button>
+            {account.nickname && (
+              <button
+                type="button"
+                className={ACTION_BUTTON_CLASS}
+                disabled={saving}
+                onClick={() => void submit("")}
+              >
+                Remove nickname
+              </button>
+            )}
+          </div>
+        </form>
+      )}
+    </div>
   );
 }

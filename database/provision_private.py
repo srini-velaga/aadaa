@@ -199,7 +199,7 @@ def provision_private() -> None:
         # It can ask for the deletion. Only the worker can carry it out.
         conn.execute("GRANT INSERT (owner_id) ON public.erasures TO finance_private")
         conn.execute("""
-            GRANT INSERT, UPDATE (name, archived_at)
+            GRANT INSERT, UPDATE (name, archived_at, nickname)
                 ON public.accounts TO finance_private
         """)
         # Entries are append-only, so a correction can never overwrite one. Leaving

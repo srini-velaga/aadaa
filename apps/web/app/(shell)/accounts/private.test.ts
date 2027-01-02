@@ -44,7 +44,7 @@ const failed = (status: number, error?: unknown) => ({
 });
 
 function source() {
-  const api = { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() };
+  const api = { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn(), PATCH: vi.fn() };
   const snapshot = { sessionId: "first" };
   const session = {
     getSnapshot: () => snapshot,
@@ -435,4 +435,36 @@ it("does not let an older read open an account that was archived since", async (
   await s.onRestoreAccount!({ accountId: "a" });
   finish();
   expect(await old).toMatchObject([{ archivedAt: null }]);
+});
+
+it("uses the server label and preserves the source name after a nickname change", async () => {
+  const s = source();
+  const bank = {
+    ...account,
+    source: "provider",
+    original_name: account.name,
+    nickname: null,
+  };
+  s.GET.mockResolvedValueOnce(ok([bank])).mockResolvedValueOnce(ok([]));
+  await s.load();
+  s.PUT.mockResolvedValueOnce(
+    ok({ ...bank, name: "Everyday", nickname: "Everyday" }),
+  )
+    .mockResolvedValueOnce(failed(422))
+    .mockResolvedValueOnce(ok(bank));
+  await s.onNickname!("a", " Everyday ");
+  expect(s.PUT).toHaveBeenCalledWith("/v1/accounts/{account_id}/nickname", {
+    headers,
+    params: { path: { account_id: "a" } },
+    body: { nickname: "Everyday" },
+  });
+  expect(s.rows()[0]).toMatchObject({
+    name: "Everyday",
+    originalName: account.name,
+    readOnly: true,
+  });
+  expect((await s.onNickname!("a", "invalid")).ok).toBe(false);
+  expect(s.rows()[0].name).toBe("Everyday");
+  await s.onNickname!("a", "");
+  expect(s.rows()[0].name).toBe(account.name);
 });

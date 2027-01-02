@@ -3,7 +3,7 @@ import { CONTACT, PLAID_PORTAL, POLICIES } from "../components/links";
 import { TILE_CLASS } from "../components/transactions/transactions.styles";
 
 /** The day of the last change to the text below. */
-const UPDATED = "2026-12-29";
+const UPDATED = "2027-01-02";
 
 const LIST_CLASS = "list-disc space-y-2 pl-5";
 const LINK_CLASS =
@@ -115,7 +115,7 @@ export function Policy() {
             ],
             [
               "Accounts",
-              "Names, types, last digits, balances, credit limits, your notes, and for a credit card, which card it is and the bonus categories you add.",
+              "Names, optional nicknames you give accounts, types, last digits, balances, credit limits, your notes, and for a credit card, which card it is and the bonus categories you add.",
               "From you or your bank.",
             ],
             [
@@ -306,7 +306,7 @@ export function Policy() {
           rows={[
             [
               "Correct it",
-              "You can rename the accounts you typed in and correct their balances, undo an upload, choose another category, or leave a transaction out of your totals. Only your bank can correct what it sends. You can also change or remove your plans at any time.",
+              "You can change or remove account nicknames, rename the accounts you typed in and correct their balances, undo an upload, choose another category, or leave a transaction out of your totals. Only your bank can correct what it sends. You can also change or remove your plans at any time.",
             ],
             [
               "Download it",

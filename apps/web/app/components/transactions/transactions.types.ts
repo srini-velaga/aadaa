@@ -333,7 +333,7 @@ export type AnswerTransferResult =
 export type AnsweredElsewhere = Pick<
   AnswerTransferInput,
   "outflowId" | "inflowId"
-> & { transactions: readonly TransactionRecord[] };
+> & { transactions: readonly TransactionRecord[]; unconfirmed?: boolean };
 
 /** Never rejects. */
 export type AnswerTransfer = (

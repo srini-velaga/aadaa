@@ -16,7 +16,7 @@ from database.activity import record_activity
 from database.ledger import load_ledger
 from database.own_categories import own_categories
 
-from .accounts import NOT_FOUND, Access, _accounts
+from .accounts import NOT_FOUND, Access, _names
 from .auth import Verified
 from .export import write_csv
 from .privacy import CONFIRMED, require_new_code
@@ -81,7 +81,7 @@ def download(body: NewDownload, access: Access, claims: Verified) -> Transaction
         _move_names(conn, owner, body, ledger),
     )
     reasons = ledger.reasons
-    names = {row.id: row.name for row in _accounts(conn, owner)}
+    names = _names(conn, owner)
     own: dict[UUID | None, str | None] = {
         category.id: category.name for category in own_categories(conn, owner)
     }

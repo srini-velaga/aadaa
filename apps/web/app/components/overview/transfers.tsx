@@ -69,6 +69,9 @@ export function useTransferAnswers(
     const result = await save(input);
     if (!result.ok) {
       const { error, unconfirmed } = result;
+      // The queue may clear on reread even if both PUT responses were lost.
+      // Reload the rows too, so the saved answer can be undone in details.
+      if (unconfirmed) setChanged({ ...input, transactions: [], unconfirmed });
       record({
         save: { status: "failed", ...input, error, unconfirmed },
         // It may have been saved, so only what is read next can tell what stands.

@@ -155,6 +155,8 @@ class DemoAccount(AccountDetails):
 
 
 class Account(AccountDetails):
+    original_name: str | None = None
+    nickname: str | None = None
     mask: str | None = Field(
         description=(
             "The last digits of its number, at most four characters. Null for an "
@@ -174,6 +176,15 @@ class Account(AccountDetails):
             "first known balance there."
         )
     )
+
+
+class Nickname(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nickname: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, max_length=100),
+        AfterValidator(_storable),
+    ]
 
 
 class Rename(BaseModel):
@@ -203,7 +214,7 @@ class NewBalance(OpeningBalance):
     currency: Currency
 
 
-fields = (
+demo_fields = (
     AccountRow.id,
     AccountRow.name,
     AccountRow.kind,
@@ -212,6 +223,7 @@ fields = (
     AccountRow.institution_name,
     AccountRow.archived_at,
 )
+fields = (*demo_fields, AccountRow.nickname)
 NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "Not found"}}
 CONFLICT: dict[int | str, dict[str, Any]] = {
     409: {"description": "Not editable, or request ID already used"}
@@ -295,8 +307,14 @@ def _balance(row: Row[Any]) -> Balance:
     )
 
 
-def _accounts(conn: Connection, owner: UUID) -> Sequence[Row[Any]]:
-    query = select(*fields).where(AccountRow.owner_id == owner).order_by(AccountRow.id)
+def _accounts(
+    conn: Connection, owner: UUID, *, demo: bool = False
+) -> Sequence[Row[Any]]:
+    query = (
+        select(*(demo_fields if demo else fields))
+        .where(AccountRow.owner_id == owner)
+        .order_by(AccountRow.id)
+    )
     return conn.execute(query).all()
 
 
@@ -305,28 +323,57 @@ def _balances(conn: Connection, owner: UUID) -> dict[UUID, Balance]:
     return {row.account_id: _balance(row) for row in rows}
 
 
+def _labels(
+    conn: Connection, owner: UUID, rows: Sequence[Row[Any]], *, demo: bool = False
+) -> dict[UUID, tuple[str, str, str | None]]:
+    """Display name, current source name and mask. Never use these for matching."""
+    if demo:
+        return {row.id: (row.name, row.name, None) for row in rows}
+    links = conn.execute(
+        select(
+            ProviderAccountRow.account_id,
+            ProviderAccountRow.name,
+            ProviderAccountRow.mask,
+        ).where(
+            ProviderAccountRow.owner_id == owner,
+            ProviderAccountRow.account_id.is_not(None),
+            ~ProviderAccountRow.retired,
+        )
+    )
+    banks = {link.account_id: link for link in links}
+    labels = {}
+    for row in rows:
+        bank = banks.get(row.id)
+        original = (bank.name or "").strip() if bank else ""
+        original = original or row.name
+        labels[row.id] = (
+            row.nickname or original,
+            original,
+            bank.mask if bank else None,
+        )
+    return labels
+
+
+def _names(conn: Connection, owner: UUID, *, demo: bool = False) -> dict[UUID, str]:
+    labels = _labels(conn, owner, _accounts(conn, owner, demo=demo), demo=demo)
+    return {key: label[0] for key, label in labels.items()}
+
+
 def _shown(conn: Connection, owner: UUID, *rows: Row[Any]) -> list[Account]:
     unsaved = Counter(
         account_id
         for gap in unsaved_transactions(conn, owner).values()
         for account_id in {account_id for account_id, _ in gap.places}
     )
-    # The full number is never stored. An account can have had several provider IDs.
-    links = conn.execute(
-        select(ProviderAccountRow.account_id, ProviderAccountRow.mask).where(
-            ProviderAccountRow.owner_id == owner,
-            ProviderAccountRow.account_id.is_not(None),
-            ~ProviderAccountRow.retired,
-        )
-    )
-    masks = {link.account_id: link.mask for link in links}
+    labels = _labels(conn, owner, rows)
     continued = {r.old_id: r.new_id for r in conn.execute(continued_accounts(owner))}
     balances = _balances(conn, owner)
     return [
         Account(
-            **row._mapping,
+            **{**row._mapping, "name": labels[row.id][0]},
+            original_name=labels[row.id][1],
             balance=balances.get(row.id),
-            mask=masks.get(row.id),
+            mask=labels[row.id][2],
             unsaved_transactions=unsaved[row.id],
             continued_by=continued.get(row.id),
         )
@@ -347,7 +394,7 @@ def demo_accounts(access: DemoAccess) -> list[DemoAccount]:
     balances = _balances(conn, owner)
     return [
         DemoAccount(**account._mapping, balance=balances.get(account.id))
-        for account in _accounts(conn, owner)
+        for account in _accounts(conn, owner, demo=True)
     ]
 
 
@@ -394,6 +441,23 @@ def create(body: NewAccount, access: Access) -> Account:
 def detail(account_id: UUID, access: Access) -> Account:
     conn, owner = access
     return _shown(conn, owner, _account(conn, owner, account_id))[0]
+
+
+@router.put("/accounts/{account_id}/nickname", responses=NOT_FOUND)
+def set_nickname(account_id: UUID, body: Nickname, access: Access) -> Account:
+    """Set a display label, or clear it with an empty string."""
+    conn, owner = access
+    account = _account(conn, owner, account_id, lock=True)
+    nickname = body.nickname or None
+    if account.nickname != nickname:
+        account = conn.execute(
+            update(AccountRow)
+            .where(AccountRow.owner_id == owner, AccountRow.id == account_id)
+            .values(nickname=nickname)
+            .returning(*fields)
+        ).one()
+        record_activity(conn, owner, Activity.ACCOUNT_RENAMED, account_id)
+    return _shown(conn, owner, account)[0]
 
 
 @router.patch("/accounts/{account_id}", responses=NOT_FOUND | CONFLICT)

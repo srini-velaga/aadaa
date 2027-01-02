@@ -317,8 +317,8 @@ def test_rolling_back_never_loses_a_watch(
 ) -> None:
     saved = add(call)
     with pytest.raises(sa.exc.IntegrityError, match="downgrade_empty"):
-        command.downgrade(CONFIG, "-1")
+        command.downgrade(CONFIG, "0035")
     assert [w["id"] for w in read(call)["watches"]] == [saved["id"]]
     remove(call, saved["id"])
-    command.downgrade(CONFIG, "-1")
+    command.downgrade(CONFIG, "0035")
     command.upgrade(CONFIG, "head")

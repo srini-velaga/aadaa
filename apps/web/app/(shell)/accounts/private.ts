@@ -86,6 +86,8 @@ function details(account: Account) {
   return {
     id: account.id,
     name: account.name,
+    originalName: account.original_name ?? undefined,
+    nickname: account.nickname,
     accountType: account.kind,
     classification: isDebt(account.kind)
       ? ("debt" as const)
@@ -116,7 +118,7 @@ export function privateSource(session: Session, update: Update) {
   const saves = new Map<string, number>();
   const countSave = (id: string) => saves.set(id, (saves.get(id) ?? 0) + 1);
   // What was archived and restored on this page, so that an older read does not undo it.
-  const moved = new Map<string, { archivedAt: string | null }>();
+  const moved = new Map<string, Partial<ManualAccountRecord>>();
   function checkSession() {
     if (!ownerSession || ownerSession !== session.getSnapshot().sessionId)
       throw new DOMException("Session changed", "AbortError");
@@ -278,6 +280,24 @@ export function privateSource(session: Session, update: Update) {
             (balances.historyFailed ? " Reload history with Try again." : ""),
         };
       }),
+    onNickname: (accountId, nickname) =>
+      save(async () => {
+        const result = await session.call((api, options) =>
+          api.PUT("/v1/accounts/{account_id}/nickname", {
+            ...options,
+            params: params(accountId),
+            body: { nickname: nickname.trim() },
+          }),
+        );
+        if (!result.data) return rejected(result);
+        const saved = details(result.data);
+        moved.set(accountId, saved);
+        updateAccount(accountId, saved);
+        return {
+          ok: true,
+          message: nickname.trim() ? "Nickname saved." : "Nickname removed.",
+        };
+      }),
     onRenameAccount: ({ accountId, name }) =>
       save(async () => {
         const result = await session.call((api, options) =>
@@ -290,7 +310,10 @@ export function privateSource(session: Session, update: Update) {
         if (!result.data) return rejected(result);
         const saved = details(result.data);
         updateAccount(accountId, saved);
-        return { ok: true, message: `Renamed to ${saved.name}.` };
+        return {
+          ok: true,
+          message: `Renamed to ${saved.originalName ?? saved.name}.`,
+        };
       }),
     onArchiveAccount: ({ accountId }) =>
       save(async () => {

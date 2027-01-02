@@ -106,9 +106,16 @@ def test_the_ribbons_and_the_lists_reconcile(
     back = shown.get_by_role("button", name="Back", exact=True)
     expect(back).to_be_focused()
     expect(button(shown, "Maple Market")).to_be_visible()
+    expect(shown.get_by_text("Where it came from")).to_have_count(0)
+    if width == 1280:
+        expect(row).to_be_visible()
+        expect(row).to_have_attribute("aria-expanded", "true")
+    else:
+        expect(row).to_be_hidden()
     fits(page)
     back.press("Enter")
     expect(row).to_be_focused()
+    expect(shown.get_by_text("Where it came from")).to_be_visible()
 
 
 def test_the_full_screen_view_follows_the_page(

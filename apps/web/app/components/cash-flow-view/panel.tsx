@@ -80,8 +80,8 @@ function Vendors({
               aria-expanded={expanded}
               onClick={() => setOpen(expanded ? undefined : index)}
             >
-              <span>{name}</span>
-              <strong className="min-w-0 text-right">
+              <span className="min-w-0">{name}</span>
+              <strong className="shrink-0 text-right">
                 {compare && v.change !== null
                   ? changeLabel(v.change)
                   : money(v.amount)}
@@ -98,7 +98,7 @@ function Vendors({
                     }
                   >
                     <span>{dayLabel(t.posted_on)}</span>
-                    <span className="min-w-0 text-right">
+                    <span className="shrink-0 text-right">
                       {spending(t.amount)}
                     </span>
                   </li>
@@ -206,8 +206,8 @@ export function Panel({
           {line.items.map((item) => {
             const content = (
               <>
-                <span>{item.name}</span>
-                <strong className="min-w-0 text-right">
+                <span className="min-w-0">{item.name}</span>
+                <strong className="shrink-0 text-right">
                   {money(item.amount)}
                 </strong>
               </>

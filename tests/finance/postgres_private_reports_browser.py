@@ -684,53 +684,38 @@ def test_browser_answers_transfers(
         read.continue_()
         page.unroute("**/api/private/v1/transfers/**")
         page.unroute("**/api/private/v1/review")
-        # Its other possible partner is gone, and the answer can still be changed.
-        expect(second).to_have_count(0)
-        expect(first).to_contain_text("You said this is the same money, moved.")
-        expect(button).to_be_focused()
+        # One answer resolved both questions. Undo is still in transaction details.
+        caught = main.get_by_text(re.compile("^All caught up"))
+        expect(caught).to_be_focused()
+        expect(pairs).to_have_count(0)
         assert fits(page)
-        first.get_by_role("button", name="Take back").press("Enter")
-        expect(first.get_by_role("status")).to_have_text("Answer taken back.")
-        expect(first.get_by_role("button", name=no)).to_be_focused()
+        detail = page.get_by_role("dialog")
+
+        def undo_match() -> None:
+            main.get_by_role("row").filter(has_text="Moved $40.00").get_by_role(
+                "button"
+            ).first.click()
+            detail.get_by_role(
+                "button", name="Take back", description=re.compile("same money, moved")
+            ).click()
+            expect(detail).to_contain_text("Answer taken back.")
+            page.keyboard.press("Escape")
+            expect(first).to_contain_text("Until you answer")
+
+        undo_match()
         expect(second).to_have_count(1)
 
-        # Read the questions again after a lost response.
+        # A lost response is reconciled by the next successful read.
         page.route(
             "**/api/private/v1/transfers/**",
             lambda route: (route.fetch(), route.abort())[1],
         )
-        for choice, words in ((yes, "the same money, moved."), (no, "not a transfer.")):
-            second.get_by_role("button", name=choice).click()
-            # What the API read again is right, whatever became of the response.
-            expect(second).to_contain_text(words)
-            expect(second.get_by_role("status")).to_have_text("Answer saved.")
-            expect(second.get_by_role("alert")).to_have_count(0)
-            pressed = second.get_by_role("button", name=choice)
-            expect(pressed).to_have_attribute("aria-pressed", "true")
-            expect(pressed).to_be_focused()
+        second.get_by_role("button", name=yes).click()
+        expect(caught).to_be_visible()
         page.unroute("**/api/private/v1/transfers/**")
+        undo_match()
 
-        # The questions for one answer can arrive while the next one is saved.
-        page.route("**/api/private/v1/transfers/**", held.append)
-        page.route("**/api/private/v1/review", held.append)
-        button.click()
-        take(page, held).continue_()
-        early = take(page, held)
-        expect(first.get_by_role("status")).to_have_text("Answer saved.")
-        first.get_by_role("button", name="Take back").click()
-        put = take(page, held)
-        expect(first).to_contain_text("You said this is the same money, moved.")
-        with page.expect_response("**/api/private/v1/review") as answered:
-            early.continue_()
-        answered.value.finished()
-        put.continue_()
-        expect(first.get_by_role("status")).to_have_text("Answer taken back.")
-        expect(first).to_contain_text("Until you answer")
-        take(page, held).continue_()
-        page.unroute("**/api/private/v1/transfers/**")
-        page.unroute("**/api/private/v1/review")
-
-        # The questions can't be read after a saved answer. Focus moves to "Try again".
+        # Failed refresh retains a way to retry, then shows the actual queue.
         page.route("**/api/private/v1/review", lambda route: route.abort())
         button.focus()
         page.keyboard.press("Enter")
@@ -738,10 +723,8 @@ def test_browser_answers_transfers(
         expect(again).to_be_focused()
         page.unroute("**/api/private/v1/review")
         again.click()
-        expect(first).to_contain_text("You said this is the same money, moved.")
-        with page.expect_response("**/api/private/v1/review"):
-            first.get_by_role("button", name="Take back").click()
-        expect(first.get_by_role("status")).to_have_text("Answer taken back.")
+        expect(caught).to_be_visible()
+        undo_match()
 
         # Without a connection the questions stay, and so does the reason.
         page.route("**/api/private/**", lambda route: route.abort())
@@ -751,10 +734,12 @@ def test_browser_answers_transfers(
         expect(first.get_by_role("alert")).to_be_visible()
         expect(first.get_by_role("button", name=yes)).to_be_focused()
         page.unroute("**/api/private/**")
+        page.emulate_media(reduced_motion="reduce")
         second.get_by_role("button", name=no).click()
         expect(second.get_by_role("alert")).to_have_count(0)
-        expect(second.get_by_role("status")).to_have_text("Answer saved.")
-        expect(second).to_contain_text("You said this is not a transfer.")
+        expect(second).to_have_count(0)
+        expect(button).to_be_focused()
+        expect(queue).to_contain_text("Needs review · 1")
         assert page.evaluate("window.sameDocument")
 
         # Reopen the same queue from the list, without a link or navigation.
@@ -790,9 +775,9 @@ def test_browser_answers_transfers(
         take(page, held).continue_()
         expect(merged).to_contain_text("Synthetic manual 701 to Synthetic manual 702")
         page.unroute("**/api/private/v1/transfers/**")
-        expect(queue).to_contain_text("Needs review · 0")
+        expect(caught).to_be_visible()
 
-        # An answer in the list replaces one that failed in the details.
+        # Retry an answer in details after a failure.
         page.route("**/api/private/v1/transfers/**", lambda route: route.abort())
         open_side("Received in", "Sent")
         detail.get_by_role("button", name=no).click()
@@ -801,11 +786,14 @@ def test_browser_answers_transfers(
         unsaved = main.get_by_text("may not have been saved")
         expect(unsaved).to_have_count(1)
         page.unroute("**/api/private/v1/transfers/**")
-        first.get_by_role("button", name=yes).click()
+        open_side("Received in", "Sent")
+        detail.get_by_role("button", name=yes).click()
+        expect(detail).to_contain_text("Answer saved.")
+        page.keyboard.press("Escape")
         expect(unsaved).to_have_count(0)
 
         # A category rules a pair out and brings it back. The list above follows.
-        first.get_by_role("button", name="Take back").click()
+        undo_match()
         expect(first).to_contain_text("Until you answer")
         main.get_by_role("button", name="Received in", exact=True).click()
         for category, listed in (("Groceries", 0), ("Use original (Income)", 1)):
@@ -866,7 +854,7 @@ def test_browser_answers_transfers(
         expect(first).to_contain_text("Two answers claim the same transaction")
         expect(second).to_contain_text("Two answers claim the same transaction")
         first.get_by_role("button", name=no).click()
-        expect(first).to_contain_text("You said this is not a transfer.")
+        expect(caught).to_be_visible()
         expect(received).to_contain_text("Money in +$40.00")
         assert fits(page)
 

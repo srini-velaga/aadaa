@@ -200,3 +200,34 @@ it("says when an answer no longer fits, and only offers to take it back", () => 
   expect(html).toContain("Take back");
   expect(html).not.toMatch(/>Same money, moved<|>Not a transfer</);
 });
+
+it("clears a resolved pair in the Transactions queue", () => {
+  const html = render(
+    <NeedsReview
+      queue
+      showEmpty
+      accounts={accounts}
+      review={{
+        transfers: [],
+        cards: [],
+        answered: [{ ...pair, accepted: true, state: "matched" }],
+      }}
+      answers={{
+        ...answers,
+        answered: {
+          "1/2": {
+            pair,
+            save: {
+              status: "saved",
+              outflowId: "1",
+              inflowId: "2",
+              accepted: true,
+            },
+          },
+        },
+      }}
+    />,
+  );
+  expect(html).toContain("All caught up");
+  expect(html).not.toContain("Take back");
+});
