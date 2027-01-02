@@ -288,7 +288,7 @@ function Row({
         style={{ background: line.fill }}
       />
       <span className="min-w-0 grow">{line.name}</span>
-      <span className="text-right tabular-nums">{amount}</span>
+      <span className="shrink-0 text-right tabular-nums">{amount}</span>
     </>
   );
   const layout = "flex min-h-12 w-full items-center gap-2.5 py-2 text-left";
@@ -320,12 +320,14 @@ function Row({
 export function Lists({
   left,
   right,
+  detail,
   incomeLink,
   selected,
   pick,
 }: Selection & {
   left: Line[];
   right: Line[];
+  detail?: ReactNode;
   /** To the income of the same dates, where one link can show all of it. */
   incomeLink?: { href: string; onNavigate: () => void };
 }) {
@@ -334,8 +336,16 @@ export function Lists({
   );
   return (
     <div className="@container">
-      <div className={came.length ? columns : undefined}>
-        <section>
+      <div
+        className={
+          detail
+            ? "grid min-[700px]:grid-cols-2 gap-6"
+            : came.length
+              ? columns
+              : undefined
+        }
+      >
+        <section className={detail ? "min-w-0 max-[700px]:hidden" : undefined}>
           <h3 className={heading}>Where it went</h3>
           {went.length ? (
             <ul className="mt-1">
@@ -353,37 +363,38 @@ export function Lists({
             <p className="mt-2 text-muted">No spending in this period.</p>
           )}
         </section>
-        {came.length > 0 && (
-          <section>
-            <h3 className={heading}>Where it came from</h3>
-            <ul className="mt-1">
-              {came.map((line) => (
-                <Row
-                  key={line.key}
-                  line={line}
-                  amount={money(line.amount)}
-                  selected={selected}
-                  pick={pick}
-                />
-              ))}
-            </ul>
-            {incomeLink && came.some(({ category }) => !category) && (
-              <Link
-                prefetch={false}
-                {...incomeLink}
-                className={
-                  linkClass +
-                  " mt-1 inline-flex min-h-11 items-center text-sm font-medium"
-                }
-              >
-                View income transactions
-              </Link>
-            )}
-            <p className="text-sm leading-6 text-muted">
-              Transfers between your accounts are excluded.
-            </p>
-          </section>
-        )}
+        {detail ||
+          (came.length > 0 && (
+            <section>
+              <h3 className={heading}>Where it came from</h3>
+              <ul className="mt-1">
+                {came.map((line) => (
+                  <Row
+                    key={line.key}
+                    line={line}
+                    amount={money(line.amount)}
+                    selected={selected}
+                    pick={pick}
+                  />
+                ))}
+              </ul>
+              {incomeLink && came.some(({ category }) => !category) && (
+                <Link
+                  prefetch={false}
+                  {...incomeLink}
+                  className={
+                    linkClass +
+                    " mt-1 inline-flex min-h-11 items-center text-sm font-medium"
+                  }
+                >
+                  View income transactions
+                </Link>
+              )}
+              <p className="text-sm leading-6 text-muted">
+                Transfers between your accounts are excluded.
+              </p>
+            </section>
+          ))}
       </div>
     </div>
   );

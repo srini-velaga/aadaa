@@ -240,6 +240,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/accounts/{account_id}/nickname": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Nickname
+         * @description Set a display label, or clear it with an empty string.
+         */
+        put: operations["set_nickname_v1_accounts__account_id__nickname_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/accounts/{account_id}/restore": {
         parameters: {
             query?: never;
@@ -2247,6 +2267,10 @@ export interface components {
             mask: string | null;
             /** Name */
             name: string;
+            /** Nickname */
+            nickname?: string | null;
+            /** Original Name */
+            original_name?: string | null;
             /**
              * Source
              * @description Only "manual" accounts can be edited.
@@ -5119,6 +5143,11 @@ export interface components {
              */
             target?: number | string | null;
         };
+        /** Nickname */
+        Nickname: {
+            /** Nickname */
+            nickname: string;
+        };
         /** Opening */
         Opening: {
             page: components["schemas"]["Page"];
@@ -7985,6 +8014,69 @@ export interface operations {
                 };
             };
             /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_nickname_v1_accounts__account_id__nickname_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Nickname"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description Invalid session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description MFA required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Service unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

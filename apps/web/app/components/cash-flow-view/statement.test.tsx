@@ -4,7 +4,7 @@ import { AS_OF, breakdown } from "../../preview/pace/cash";
 import { accounts } from "../../preview/pace/fixtures";
 import { recaps } from "../../preview/pace/recaps";
 import { dates, incomeBefore, standing, totals, type Period } from "./model";
-import { Headline } from "./statement";
+import { Headline, Lists } from "./statement";
 
 const month = (name: string, label: string): Period =>
   breakdown(name, "month").periods.find(({ period }) => period === label)!;
@@ -191,4 +191,26 @@ describe("the headline", () => {
     expect(found).toContain("No income is known for these dates");
     expect(found).not.toContain("$0");
   });
+});
+
+it("replaces income with spending detail in the paged view", () => {
+  const line = {
+    key: "housing",
+    name: "Housing",
+    amount: "12.34",
+    fill: "blue",
+    category: "housing",
+  };
+  const html = render(
+    <Lists
+      left={[{ ...line, key: "pay", name: "Salary" }]}
+      right={[line]}
+      selected="housing"
+      pick={() => {}}
+      detail={<p>Selected purchases</p>}
+    />,
+  );
+  expect(html).toContain("Housing");
+  expect(html).toContain("Selected purchases");
+  expect(html).not.toContain("Where it came from");
 });

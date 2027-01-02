@@ -589,7 +589,9 @@ export function View({
     <div
       className={
         "on-ink w-full min-w-0 " +
-        (spending ? "" : "min-[700px]:w-[clamp(288px,38%,300px)]")
+        (spending || (paged && !compare)
+          ? ""
+          : "min-[700px]:w-[clamp(288px,38%,300px)]")
       }
     >
       <Panel
@@ -626,6 +628,7 @@ export function View({
     return (
       <Lists
         {...sides}
+        detail={paged ? detailPanel : undefined}
         incomeLink={
           all
             ? {
@@ -727,7 +730,11 @@ export function View({
                   />
                   {p.net !== null && (
                     <div className="flex items-start gap-[min(3vw,40px)]">
-                      <div className={main + " space-y-5"}>
+                      <div
+                        className={
+                          (compare ? main : "min-w-0 flex-1") + " space-y-5"
+                        }
+                      >
                         {compare ? (
                           <Changes
                             key={p.period}
@@ -744,7 +751,7 @@ export function View({
                           </>
                         )}
                       </div>
-                      {detailPanel}
+                      {compare && detailPanel}
                     </div>
                   )}
                 </>

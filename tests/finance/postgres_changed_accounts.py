@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from financial_core.account_matching import UNNAMED
 from postgres import admin  # noqa: F401
 from postgres_linking import (  # noqa: F401
     CARD,
@@ -817,3 +818,24 @@ def test_the_question_uses_the_latest_name(linked: Linked) -> None:
     linked.report(RENAMED | {"name": "Third Name", "mask": "0009"})
     [copy] = linked.resume()["possible_copies"]
     assert (copy["name"], copy["mask"]) == ("Third Name", "0009")
+
+
+def test_nickname_survives_a_bank_rename(linked: Linked) -> None:
+    [account] = linked.link(CHECKING)
+    path = f"/v1/accounts/{account}"
+    before = linked.total(), linked.spending()
+    linked.send(1, "PUT", path + "/nickname", 200, {"nickname": "Daily"})
+    linked.report(CHECKING | {"name": "New bank label"})
+    linked.resume()
+    linked.deliver()
+    saved = linked.send(1, "GET", path, 200)
+    assert saved["name"] == "Daily"
+    assert saved["original_name"] == "New bank label"
+    fallback = linked.send(1, "PUT", path + "/nickname", 200, {"nickname": ""})
+    assert fallback["name"] == "New bank label"
+    assert (linked.total(), linked.spending()) == before
+    # The adapter's placeholder is no name, so the stored one stands in for it.
+    linked.report(CHECKING | {"name": UNNAMED})
+    linked.resume()
+    linked.deliver()
+    assert linked.send(1, "GET", path, 200)["name"] == CHECKING["name"]

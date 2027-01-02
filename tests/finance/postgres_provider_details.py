@@ -66,6 +66,7 @@ UPDATES = {
     "0057-savings-goals.md": 2,
     "0058-monthly-plan.md": 2,
     "0059-watches.md": 2,
+    "0062-account-nicknames.md": 1,
 }
 DETAILS = {
     "merchant_entity_id": "synthetic-merchant",

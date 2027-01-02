@@ -301,8 +301,10 @@ def test_holdings_migration(admin: Engine) -> None:  # noqa: F811
     command.upgrade(CONFIG, "0004")
     tables = set(sa.inspect(admin).get_table_names())
     seed(admin)
+    # Today's model has newer columns, so it cannot read these.
+    accounts = sa.text("SELECT * FROM accounts")
     with admin.connect() as conn:
-        before = conn.execute(select(AccountRow)).all()
+        before = conn.execute(accounts).all()
     command.upgrade(CONFIG, "0005")
     added = {model.__tablename__ for model in TABLES}
     assert set(sa.inspect(admin).get_table_names()) == tables | added
@@ -314,7 +316,7 @@ def test_holdings_migration(admin: Engine) -> None:  # noqa: F811
     command.downgrade(CONFIG, "0004")
     assert set(sa.inspect(admin).get_table_names()) == tables
     with admin.connect() as conn:
-        assert conn.execute(select(AccountRow)).all() == before
+        assert conn.execute(accounts).all() == before
 
 
 def test_holdings_api(

@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { ImportLink } from "../../components/csv-import/import-link";
 import { useTransferAnswers } from "../../components/overview/transfers";
-import { NeedsReview } from "../../components/overview/needs-review";
+import {
+  NeedsReview,
+  useReviewQueue,
+} from "../../components/overview/needs-review";
 import { CategoryList } from "../../components/category-list";
 import { Retry, useAnswer, useRequest } from "../../components/report";
 import { EMPTY_TRANSACTION_FILTERS } from "../../components/transactions/transactions.filters";
@@ -63,11 +66,14 @@ function Loaded({
 
   const repeating = useRequest(recurring.initial, recurring.load);
   const questions = useRequest(review.initial, review.load);
-  const open = useAnswer(questions.request);
   const answers = useTransferAnswers(source.answerTransfer, (saved) => {
     repeating.refresh(saved);
     questions.refresh(saved);
   });
+  const { open, place } = useReviewQueue(
+    useAnswer(questions.request),
+    answers?.answered,
+  );
   // For the list below, which shows what an answer about a card changed.
   const [answeredCard, setAnsweredCard] = useState<AnswerCardResult>();
   const list = useAnswer(repeating.request);
@@ -98,7 +104,7 @@ function Loaded({
             }
             retryRecurring={repeating.retry}
             review={
-              <>
+              <div ref={place}>
                 {open === undefined && <p role="status">Loading questions…</p>}
                 {open === null && (
                   <Retry
@@ -109,6 +115,7 @@ function Loaded({
                 )}
                 {open && (
                   <NeedsReview
+                    queue
                     showEmpty
                     review={open}
                     accounts={names ?? null}
@@ -120,7 +127,7 @@ function Loaded({
                     })}
                   />
                 )}
-              </>
+              </div>
             }
             accounts={names}
             categories={categories}

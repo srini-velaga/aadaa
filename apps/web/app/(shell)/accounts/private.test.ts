@@ -44,7 +44,7 @@ const failed = (status: number, error?: unknown) => ({
 });
 
 function source() {
-  const api = { GET: vi.fn(), POST: vi.fn(), PATCH: vi.fn() };
+  const api = { GET: vi.fn(), PUT: vi.fn(), POST: vi.fn(), PATCH: vi.fn() };
   const snapshot = { sessionId: "first" };
   const session = {
     getSnapshot: () => snapshot,
@@ -435,4 +435,102 @@ it("does not let an older read open an account that was archived since", async (
   await s.onRestoreAccount!({ accountId: "a" });
   finish();
   expect(await old).toMatchObject([{ archivedAt: null }]);
+});
+
+it("uses the server label and preserves the source name after a nickname change", async () => {
+  const s = source();
+  const bank = {
+    ...account,
+    source: "provider",
+    original_name: account.name,
+    nickname: null,
+  };
+  s.GET.mockResolvedValueOnce(ok([bank])).mockResolvedValueOnce(ok([]));
+  await s.load();
+  s.PUT.mockResolvedValueOnce(
+    ok({ ...bank, name: "Everyday", nickname: "Everyday" }),
+  )
+    .mockResolvedValueOnce(failed(422))
+    .mockResolvedValueOnce(ok(bank));
+  await s.onNickname!("a", " Everyday ");
+  expect(s.PUT).toHaveBeenCalledWith("/v1/accounts/{account_id}/nickname", {
+    headers,
+    params: { path: { account_id: "a" } },
+    body: { nickname: "Everyday" },
+  });
+  expect(s.rows()[0]).toMatchObject({
+    name: "Everyday",
+    originalName: account.name,
+    readOnly: true,
+  });
+  expect((await s.onNickname!("a", "invalid")).ok).toBe(false);
+  expect(s.rows()[0].name).toBe("Everyday");
+  await s.onNickname!("a", "");
+  expect(s.rows()[0].name).toBe(account.name);
+});
+
+it.each([
+  ["archive", { archived_at: "2026-01-02T12:00:00Z" }],
+  ["rename", { original_name: "New" }],
+])(
+  "keeps a nickname and a later %s through an older read",
+  async (_, later) => {
+    const s = source();
+    const named = {
+      ...account,
+      original_name: account.name,
+      name: "Daily",
+      nickname: "Daily",
+    };
+    const changed = { ...named, ...later };
+    let finish!: () => void;
+    s.GET.mockResolvedValue(ok([]));
+    s.GET.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(ok([account]));
+        }),
+    );
+    s.PUT.mockResolvedValueOnce(ok(named));
+    s.POST.mockResolvedValueOnce(ok(changed));
+    s.PATCH.mockResolvedValueOnce(ok(changed));
+    const older = s.loadAccounts();
+    await s.onNickname!("a", "Daily");
+    if ("archived_at" in later) await s.onArchiveAccount({ accountId: "a" });
+    else await s.onRenameAccount({ accountId: "a", name: "New" });
+    finish();
+    expect(await older).toMatchObject([
+      {
+        name: "Daily",
+        nickname: "Daily",
+        originalName: changed.original_name,
+        archivedAt: changed.archived_at,
+      },
+    ]);
+  },
+);
+
+it("keeps an account archived when an earlier nickname save answers late", async () => {
+  const s = source();
+  const named = { ...account, name: "Daily", nickname: "Daily" };
+  const archived_at = "2026-01-02T12:00:00Z";
+  s.GET.mockResolvedValueOnce(ok([account])).mockResolvedValueOnce(ok([]));
+  await s.load();
+  let finish!: () => void;
+  s.PUT.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(ok(named));
+      }),
+  );
+  s.POST.mockResolvedValueOnce(ok({ ...named, archived_at }));
+  const saves = [
+    s.onNickname!("a", "Daily"),
+    s.onArchiveAccount({ accountId: "a" }),
+  ];
+  await vi.waitFor(() => expect(s.PUT).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve));
+  finish();
+  await Promise.all(saves);
+  expect(s.rows()[0]).toMatchObject({ name: "Daily", archivedAt: archived_at });
 });

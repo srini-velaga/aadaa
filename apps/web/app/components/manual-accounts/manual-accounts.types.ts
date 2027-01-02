@@ -25,6 +25,8 @@ export interface ManualBalanceSnapshot {
 export type EnteredBalance = ManualBalanceSnapshot & { amount: string };
 
 export interface ManualAccountRecord {
+  originalName?: string;
+  nickname?: string | null;
   readOnly?: boolean;
   /** A read-only account that can be archived, because its bank is disconnected. */
   archivable?: boolean;
@@ -112,6 +114,10 @@ export type ManualAccountActionResult =
 export interface ManualAccountCallbacks {
   onCreateAccount: (
     input: CreateManualAccountInput,
+  ) => Promise<ManualAccountActionResult>;
+  onNickname?: (
+    accountId: string,
+    nickname: string,
   ) => Promise<ManualAccountActionResult>;
   onRenameAccount: (
     input: RenameManualAccountInput,

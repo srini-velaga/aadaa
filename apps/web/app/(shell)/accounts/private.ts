@@ -9,6 +9,7 @@ import type {
 import { isValidCurrencyCode } from "../../components/manual-accounts/manual-accounts.validation";
 import { limitReached } from "../../session/limit";
 import type { Session } from "../../session/session";
+import { inTurn } from "../transactions/private";
 
 type Account = components["schemas"]["Account"];
 type Update = (
@@ -86,6 +87,8 @@ function details(account: Account) {
   return {
     id: account.id,
     name: account.name,
+    originalName: account.original_name ?? undefined,
+    nickname: account.nickname,
     accountType: account.kind,
     classification: isDebt(account.kind)
       ? ("debt" as const)
@@ -115,8 +118,8 @@ export function privateSource(session: Session, update: Update) {
   // overlapped one is not shown as current.
   const saves = new Map<string, number>();
   const countSave = (id: string) => saves.set(id, (saves.get(id) ?? 0) + 1);
-  // What was archived and restored on this page, so that an older read does not undo it.
-  const moved = new Map<string, { archivedAt: string | null }>();
+  // What the last change on this page returned, so that an older read does not undo it.
+  const moved = new Map<string, Partial<ManualAccountRecord>>();
   function checkSession() {
     if (!ownerSession || ownerSession !== session.getSnapshot().sessionId)
       throw new DOMException("Session changed", "AbortError");
@@ -180,6 +183,9 @@ export function privateSource(session: Session, update: Update) {
       return unknownSave;
     }
   }
+
+  // Each of these answers with the whole account, so a late answer must not undo the next.
+  const change = inTurn()(save);
 
   const actions: ManualAccountCallbacks = {
     onCreateAccount: (input) =>
@@ -278,8 +284,26 @@ export function privateSource(session: Session, update: Update) {
             (balances.historyFailed ? " Reload history with Try again." : ""),
         };
       }),
+    onNickname: (accountId, nickname) =>
+      change(async () => {
+        const result = await session.call((api, options) =>
+          api.PUT("/v1/accounts/{account_id}/nickname", {
+            ...options,
+            params: params(accountId),
+            body: { nickname: nickname.trim() },
+          }),
+        );
+        if (!result.data) return rejected(result);
+        const saved = details(result.data);
+        moved.set(accountId, saved);
+        updateAccount(accountId, saved);
+        return {
+          ok: true,
+          message: nickname.trim() ? "Nickname saved." : "Nickname removed.",
+        };
+      }),
     onRenameAccount: ({ accountId, name }) =>
-      save(async () => {
+      change(async () => {
         const result = await session.call((api, options) =>
           api.PATCH("/v1/accounts/{account_id}", {
             ...options,
@@ -289,11 +313,15 @@ export function privateSource(session: Session, update: Update) {
         );
         if (!result.data) return rejected(result);
         const saved = details(result.data);
+        moved.set(accountId, saved);
         updateAccount(accountId, saved);
-        return { ok: true, message: `Renamed to ${saved.name}.` };
+        return {
+          ok: true,
+          message: `Renamed to ${saved.originalName ?? saved.name}.`,
+        };
       }),
     onArchiveAccount: ({ accountId }) =>
-      save(async () => {
+      change(async () => {
         const result = await session.call((api, options) =>
           api.POST("/v1/accounts/{account_id}/archive", {
             ...options,
@@ -302,7 +330,7 @@ export function privateSource(session: Session, update: Update) {
         );
         if (!result.data) return rejected(result);
         const saved = details(result.data);
-        moved.set(accountId, { archivedAt: saved.archivedAt });
+        moved.set(accountId, saved);
         updateAccount(accountId, saved);
         return {
           ok: true,
@@ -310,7 +338,7 @@ export function privateSource(session: Session, update: Update) {
         };
       }),
     onRestoreAccount: ({ accountId }) =>
-      save(async () => {
+      change(async () => {
         const result = await session.call((api, options) =>
           api.POST("/v1/accounts/{account_id}/restore", {
             ...options,
@@ -319,7 +347,7 @@ export function privateSource(session: Session, update: Update) {
         );
         if (!result.data) return rejected(result);
         const saved = details(result.data);
-        moved.set(accountId, { archivedAt: saved.archivedAt });
+        moved.set(accountId, saved);
         updateAccount(accountId, saved);
         return {
           ok: true,

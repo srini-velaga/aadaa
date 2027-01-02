@@ -41,6 +41,7 @@ class AccountRow(Base):
     owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("owners.id"), primary_key=True)
     id: Mapped[UUID] = mapped_column(primary_key=True)
     name: Mapped[str]
+    nickname: Mapped[str | None] = mapped_column(sa.String(100))
     kind: Mapped[str]
     currency: Mapped[str]
     source: Mapped[str]

@@ -49,7 +49,7 @@ from database.sync import load_ledger_and_gaps
 from database.unlinked_cards import PaymentsChanged, count_card_payments
 from database.watches import load_watches
 
-from .accounts import NOT_FOUND, Access, Day, _accounts
+from .accounts import NOT_FOUND, Access, Day, _names
 from .demo import DemoAccess
 
 router = APIRouter(prefix="/v1", responses={503: {"description": "Unavailable"}})
@@ -566,18 +566,20 @@ def _watch(
 
 
 def _move_names(
-    conn: Connection, owner: UUID, filters: Filters, ledger: Ledger
+    conn: Connection, owner: UUID, filters: Filters, ledger: Ledger, demo: bool = False
 ) -> dict[UUID, str]:
     """How the page can name each move, such as "To Savings"."""
     if not filters.search:
         return {}
-    names = {account.id: account.name for account in _accounts(conn, owner)}
+    names = _names(conn, owner, demo=demo)
     moves = {}
     for row in ledger.rows:
         reason = ledger.reasons.get(row.id)
-        own, other = (
-            names.get(account)
-            for account in (row.account_id, reason and reason.counterpart_account_id)
+        own = names.get(row.account_id)
+        other = (
+            names.get(reason.counterpart_account_id)
+            if reason and reason.counterpart_account_id
+            else None
         )
         if own is None or other is None:
             continue
@@ -640,7 +642,7 @@ def _page(
         filters,
         ledger,
         _watch(conn, owner, filters, demo),
-        _move_names(conn, owner, filters, ledger),
+        _move_names(conn, owner, filters, ledger, demo),
     )
     found = [
         row

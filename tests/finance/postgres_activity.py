@@ -84,6 +84,7 @@ EXPECTED: dict[str, set[Activity] | str] = {
     # They only open the bank's page, but may notice that access has ended.
     "POST /v1/connections/{connection_id}/link-token": {Activity.BANK_ACCESS_ENDED},
     "POST /v1/accounts": {Activity.ACCOUNT_ADDED},
+    "PUT /v1/accounts/{account_id}/nickname": {Activity.ACCOUNT_RENAMED},
     "PATCH /v1/accounts/{account_id}": {Activity.ACCOUNT_RENAMED},
     "POST /v1/accounts/{account_id}/archive": {Activity.ACCOUNT_ARCHIVED},
     "POST /v1/accounts/{account_id}/restore": {Activity.ACCOUNT_RESTORED},
@@ -370,6 +371,14 @@ def own_accounts(person: Person) -> str:
     url = f"/v1/accounts/{account_id}"
     name = {"name": "Orchid Reserve two"}
     person.once("PATCH", url, 200, name, Activity.ACCOUNT_RENAMED, account_id)
+    person.once(
+        "PUT",
+        f"{url}/nickname",
+        200,
+        {"nickname": "Spare"},
+        Activity.ACCOUNT_RENAMED,
+        account_id,
+    )
     entry = str(uuid4())
     balance = {
         "request_id": entry,

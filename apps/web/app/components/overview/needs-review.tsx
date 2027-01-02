@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { components } from "@finance/api-client";
 import { exactMoney } from "./format";
 import type { TransferAnswers } from "./transfers";
@@ -39,12 +39,14 @@ const summary =
 export function NeedsReview({
   review,
   showEmpty = false,
+  queue = false,
   accounts,
   answers,
   onAnswerCard,
 }: {
   review: Questions;
   showEmpty?: boolean;
+  queue?: boolean;
   accounts: readonly TransactionAccountOption[] | null;
   answers?: TransferAnswers;
   onAnswerCard?: (input: AnswerCardInput) => Promise<AnswerCardResult>;
@@ -52,10 +54,10 @@ export function NeedsReview({
   const [saves, setSaves] = useState<Record<string, CardSaveStatus>>({});
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLElement>(null);
-  // An answered pair stays until the page is left, so that it can be taken back.
+  // The Transactions queue follows the refreshed list, and keeps a refused answer's error.
   const pairs = new Map(review.transfers.map((pair) => [keyOf(pair), pair]));
-  for (const [key, { pair }] of Object.entries(answers?.answered ?? {}))
-    pairs.set(key, pair);
+  for (const [key, entry] of Object.entries(answers?.answered ?? {}))
+    if (!queue || entry.refused) pairs.set(key, entry.pair);
   const shown = [...pairs]
     .sort(([, a], [, b]) => (newest(a) < newest(b) ? 1 : -1))
     .flatMap(([key, pair]) => {
@@ -81,10 +83,12 @@ export function NeedsReview({
       : ({ state: "separate", accepted: null } as const);
   }
   const waiting =
-    shown.filter(({ stands }) => stands.state === "review").length +
+    (queue
+      ? review.transfers.length
+      : shown.filter(({ stands }) => stands.state === "review").length) +
     review.cards.length;
   const counted = Object.values(saves).some((s) => s.status === "saved");
-  const empty = !shown.length && !review.cards.length && !counted;
+  const empty = !shown.length && !review.cards.length && (queue || !counted);
 
   // The control in use can leave with its question, so the focus moves to the heading.
   const listed = [
@@ -92,12 +96,13 @@ export function NeedsReview({
     ...review.cards.map(({ id }) => id),
   ].join(" ");
   const before = useRef(listed);
+  const emptyText = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     const now = new Set(listed.split(" "));
     const left = before.current.split(" ").some((id) => !now.has(id));
     before.current = listed;
     if (left && document.activeElement === document.body)
-      heading.current?.focus({ preventScroll: true });
+      (emptyText.current ?? heading.current)?.focus({ preventScroll: true });
   }, [listed]);
 
   // A link from a total leads here, where nothing was yet when the page opened.
@@ -108,8 +113,10 @@ export function NeedsReview({
 
   if (empty)
     return showEmpty ? (
-      <p role="status" className={TILE_CLASS}>
-        Nothing needs review.
+      <p ref={emptyText} tabIndex={-1} role="status" className={TILE_CLASS}>
+        {queue
+          ? "All caught up. Select All to see your transactions."
+          : "Nothing needs review."}
       </p>
     ) : null;
 
@@ -147,7 +154,11 @@ export function NeedsReview({
     >
       <details open className="group/review">
         <summary ref={heading} className={summary}>
-          <h2 id="review-title" className="text-lg font-bold">
+          <h2
+            aria-live="polite"
+            id="review-title"
+            className="text-lg font-bold"
+          >
             Needs review · {waiting}
           </h2>
           <ChevronRight
@@ -178,7 +189,11 @@ export function NeedsReview({
               </div>
             );
             return (
-              <li key={key} className="py-3 text-sm leading-6">
+              <li
+                data-question={key}
+                key={key}
+                className="py-3 text-sm leading-6"
+              >
                 {answers ? (
                   <TransferChoice
                     {...stands}
@@ -199,7 +214,7 @@ export function NeedsReview({
             const name = row.merchant ?? "Unknown merchant";
             if (!card) return null;
             return (
-              <li key={row.id} className="py-1">
+              <li data-question={row.id} key={row.id} className="py-1">
                 <details className="group/card">
                   <summary className={summary}>
                     <span className="min-w-0 text-sm font-semibold">
@@ -236,4 +251,93 @@ export function NeedsReview({
       </details>
     </section>
   );
+}
+
+/** Keep the count and the list on the same reading during the short exit. */
+export function useReviewQueue<T extends Questions>(
+  latest: T | null | undefined,
+  answered: TransferAnswers["answered"] = {},
+) {
+  const [shown, setShown] = useState(latest);
+  const place = useRef<HTMLDivElement>(null);
+  const kept = useRef(answered);
+  useLayoutEffect(() => {
+    kept.current = answered;
+  });
+  useLayoutEffect(() => {
+    if (latest === shown) return;
+    // Cancel a pending commit when a newer review arrives.
+    function commit() {
+      let current = true;
+      queueMicrotask(() => {
+        if (current) setShown(latest);
+      });
+      return () => {
+        current = false;
+      };
+    }
+    const rows = Array.from(
+      place.current?.querySelectorAll<HTMLElement>("[data-question]") ?? [],
+    );
+    const remaining = new Set([
+      ...(latest?.transfers.map(keyOf) ?? []),
+      ...(latest?.cards.map((card) => card.id) ?? []),
+      ...Object.entries(kept.current).flatMap(([key, entry]) =>
+        entry.refused ? [key] : [],
+      ),
+    ]);
+    const removed = rows.filter((row) => !remaining.has(row.dataset.question!));
+    if (!latest || !removed.length || !place.current?.getClientRects().length) {
+      return commit();
+    }
+    const active = rows.findIndex((row) =>
+      row.contains(document.activeElement),
+    );
+    if (active >= 0 && removed.includes(rows[active])) {
+      const next = [
+        ...rows.slice(active + 1),
+        ...rows.slice(0, active).reverse(),
+      ].find((row) => !removed.includes(row));
+      next
+        ?.querySelector<HTMLElement>("summary, button")
+        ?.focus({ preventScroll: true });
+    }
+    if (!window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+      return commit();
+    }
+    const duration = 200;
+    const animations: Animation[] = [];
+    let offset = 0;
+    for (const row of rows) {
+      if (removed.includes(row)) {
+        row.inert = true;
+        animations.push(
+          row.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: 100,
+            fill: "forwards",
+          }),
+        );
+        offset += row.offsetHeight;
+      } else if (offset) {
+        animations.push(
+          row.animate(
+            [
+              { transform: "translateY(0)" },
+              { transform: "translateY(-" + offset + "px)" },
+            ],
+            { duration, easing: "cubic-bezier(.16,1,.3,1)", fill: "forwards" },
+          ),
+        );
+      }
+    }
+    const timer = window.setTimeout(() => setShown(latest), duration);
+    return () => {
+      clearTimeout(timer);
+      animations.forEach((animation) => animation.cancel());
+      removed.forEach((row) => {
+        row.inert = false;
+      });
+    };
+  }, [latest, shown]);
+  return { open: shown, place };
 }

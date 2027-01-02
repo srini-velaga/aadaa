@@ -47,7 +47,6 @@ from database.models import (
     Base,
     CategoryOverride,
     LeftOutTransaction,
-    Observation,
     TransactionRow,
     TransferLink,
 )
@@ -927,8 +926,10 @@ def test_ledger_migration(admin: Engine) -> None:  # noqa: F811
     command.upgrade(CONFIG, "0003")
     tables = set(sa.inspect(admin).get_table_names())
     seed(admin)
+    # Today's models have newer columns, so they cannot read these.
+    kept = [text(f"SELECT * FROM {t}") for t in ("accounts", "balance_observations")]
     with admin.connect() as conn:
-        before = [conn.execute(select(m)).all() for m in (AccountRow, Observation)]
+        before = [conn.execute(query).all() for query in kept]
     # A migration login that owns the tables is still subject to forced RLS.
     with admin.begin() as conn:
         conn.exec_driver_sql("CREATE ROLE migrator NOSUPERUSER NOBYPASSRLS")
@@ -982,9 +983,7 @@ def test_ledger_migration(admin: Engine) -> None:  # noqa: F811
     command.downgrade(CONFIG, "0003")
     assert set(sa.inspect(admin).get_table_names()) == tables
     with admin.connect() as conn:
-        assert before == [
-            conn.execute(select(m)).all() for m in (AccountRow, Observation)
-        ]
+        assert before == [conn.execute(query).all() for query in kept]
     command.upgrade(CONFIG, "head")
 
 

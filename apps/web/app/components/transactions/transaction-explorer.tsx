@@ -401,7 +401,7 @@ export function TransactionExplorer({
   useEffect(() => {
     if (!changed) return;
     // It replaces an earlier answer from the details, also one that failed.
-    settleTransfer(transferKey(changed));
+    if (!changed.unconfirmed) settleTransfer(transferKey(changed));
     for (const transaction of changed.transactions)
       dispatch({
         type: "changeSaved",
@@ -1019,7 +1019,7 @@ export function TransactionExplorer({
           </div>
         )}
       </div>
-      {/* Keep the queue mounted so a saved answer can still be taken back. */}
+      {/* Keep pending answers mounted when switching views. */}
       {review && <div hidden={!reviewing}>{review}</div>}
       {recurringOnly &&
         (recurring === null && retryRecurring ? (

@@ -90,6 +90,13 @@ def test_migration_and_seeding(admin: Engine) -> None:
                 (r.owner_id, r.account_id, r.observed_at, r.currency, r.amount)
                 for r in rows
             } == {(a.owner_id, a.id, OBSERVED, a.currency, a.balance) for a in ACCOUNTS}
+    with admin.begin() as conn:
+        conn.execute(sa.update(AccountRow).values(nickname="Daily"))
+    with pytest.raises(sa.exc.IntegrityError, match="downgrade_empty"):
+        command.downgrade(config, "0036")
+    with admin.begin() as conn:
+        assert conn.scalar(select(AccountRow.nickname)) == "Daily"
+        conn.execute(sa.update(AccountRow).values(nickname=None))
     command.downgrade(config, "base")
     assert sa.inspect(admin).get_table_names() == ["alembic_version"]
     command.upgrade(config, "head")
@@ -399,6 +406,24 @@ def test_private_sessions(
             ]
             assert client.get(path(i), headers=h).json()["name"] == f"Owner {i}"
             assert client.get(path(other), headers=h).status_code == 404
+            alias = {"nickname": " Travel card "}
+            assert (
+                client.put(path(other) + "/nickname", headers=h, json=alias).status_code
+                == 404
+            )
+            nickname = path(i) + "/nickname"
+            assert client.put(nickname, headers=h, json=alias).status_code == 200
+            renamed = client.get(path(i), headers=h).json()
+            assert renamed["name"] == "Travel card"
+            assert renamed["original_name"] == f"Owner {i}"
+            assert (
+                client.put(
+                    nickname, headers=h, json={"nickname": "a" * 101}
+                ).status_code
+                == 422
+            )
+            cleared = client.put(nickname, headers=h, json={"nickname": "  "}).json()
+            assert cleared["name"] == f"Owner {i}" and cleared["nickname"] is None
             assert (
                 client.patch(path(other), headers=h, json={"name": "wrong"}).status_code
                 == 404
@@ -579,6 +604,8 @@ def test_manual_account_api(
             assert created == {
                 "id": str(savings),
                 "name": "Synthetic savings",
+                "original_name": "Synthetic savings",
+                "nickname": None,
                 "kind": "savings",
                 "currency": "USD",
                 "source": "manual",

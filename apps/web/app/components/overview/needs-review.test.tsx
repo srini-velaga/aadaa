@@ -200,3 +200,61 @@ it("says when an answer no longer fits, and only offers to take it back", () => 
   expect(html).toContain("Take back");
   expect(html).not.toMatch(/>Same money, moved<|>Not a transfer</);
 });
+
+it("clears a resolved pair in the Transactions queue", () => {
+  const html = render(
+    <NeedsReview
+      queue
+      showEmpty
+      accounts={accounts}
+      review={{
+        transfers: [],
+        cards: [],
+        answered: [{ ...pair, accepted: true, state: "matched" }],
+      }}
+      answers={{
+        ...answers,
+        answered: {
+          "1/2": {
+            pair,
+            save: {
+              status: "saved",
+              outflowId: "1",
+              inflowId: "2",
+              accepted: true,
+            },
+          },
+        },
+      }}
+    />,
+  );
+  expect(html).toContain("All caught up");
+  expect(html).not.toContain("Take back");
+});
+
+it.each([
+  ["failed", true],
+  ["saving", true],
+  ["failed", false],
+] as const)("queue: a %s answer, refused: %s", (status, refused) => {
+  const error = "One of these two changed.";
+  const save = {
+    status,
+    outflowId: "1",
+    inflowId: "2",
+    accepted: true,
+    error,
+    unconfirmed: !refused,
+  };
+  const html = render(
+    <NeedsReview
+      queue
+      showEmpty
+      accounts={accounts}
+      review={{ transfers: [], cards: [], answered: [] }}
+      answers={{ ...answers, answered: { "1/2": { pair, save, refused } } }}
+    />,
+  );
+  expect(html.includes("All caught up")).toBe(!refused);
+  expect(html.includes(error)).toBe(refused && status === "failed");
+});
