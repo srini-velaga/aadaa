@@ -9,6 +9,7 @@ import type {
 import { isValidCurrencyCode } from "../../components/manual-accounts/manual-accounts.validation";
 import { limitReached } from "../../session/limit";
 import type { Session } from "../../session/session";
+import { inTurn } from "../transactions/private";
 
 type Account = components["schemas"]["Account"];
 type Update = (
@@ -183,6 +184,9 @@ export function privateSource(session: Session, update: Update) {
     }
   }
 
+  // Each of these answers with the whole account, so a late answer must not undo the next.
+  const change = inTurn()(save);
+
   const actions: ManualAccountCallbacks = {
     onCreateAccount: (input) =>
       save(async () => {
@@ -281,7 +285,7 @@ export function privateSource(session: Session, update: Update) {
         };
       }),
     onNickname: (accountId, nickname) =>
-      save(async () => {
+      change(async () => {
         const result = await session.call((api, options) =>
           api.PUT("/v1/accounts/{account_id}/nickname", {
             ...options,
@@ -299,7 +303,7 @@ export function privateSource(session: Session, update: Update) {
         };
       }),
     onRenameAccount: ({ accountId, name }) =>
-      save(async () => {
+      change(async () => {
         const result = await session.call((api, options) =>
           api.PATCH("/v1/accounts/{account_id}", {
             ...options,
@@ -317,7 +321,7 @@ export function privateSource(session: Session, update: Update) {
         };
       }),
     onArchiveAccount: ({ accountId }) =>
-      save(async () => {
+      change(async () => {
         const result = await session.call((api, options) =>
           api.POST("/v1/accounts/{account_id}/archive", {
             ...options,
@@ -334,7 +338,7 @@ export function privateSource(session: Session, update: Update) {
         };
       }),
     onRestoreAccount: ({ accountId }) =>
-      save(async () => {
+      change(async () => {
         const result = await session.call((api, options) =>
           api.POST("/v1/accounts/{account_id}/restore", {
             ...options,

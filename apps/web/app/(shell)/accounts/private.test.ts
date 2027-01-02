@@ -509,3 +509,28 @@ it.each([
     ]);
   },
 );
+
+it("keeps an account archived when an earlier nickname save answers late", async () => {
+  const s = source();
+  const named = { ...account, name: "Daily", nickname: "Daily" };
+  const archived_at = "2026-01-02T12:00:00Z";
+  s.GET.mockResolvedValueOnce(ok([account])).mockResolvedValueOnce(ok([]));
+  await s.load();
+  let finish!: () => void;
+  s.PUT.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve(ok(named));
+      }),
+  );
+  s.POST.mockResolvedValueOnce(ok({ ...named, archived_at }));
+  const saves = [
+    s.onNickname!("a", "Daily"),
+    s.onArchiveAccount({ accountId: "a" }),
+  ];
+  await vi.waitFor(() => expect(s.PUT).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve));
+  finish();
+  await Promise.all(saves);
+  expect(s.rows()[0]).toMatchObject({ name: "Daily", archivedAt: archived_at });
+});
