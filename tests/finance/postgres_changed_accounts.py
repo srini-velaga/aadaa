@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from financial_core.account_matching import UNNAMED
 from postgres import admin  # noqa: F401
 from postgres_linking import (  # noqa: F401
     CARD,
@@ -833,3 +834,8 @@ def test_nickname_survives_a_bank_rename(linked: Linked) -> None:
     fallback = linked.send(1, "PUT", path + "/nickname", 200, {"nickname": ""})
     assert fallback["name"] == "New bank label"
     assert (linked.total(), linked.spending()) == before
+    # The adapter's placeholder is no name, so the stored one stands in for it.
+    linked.report(CHECKING | {"name": UNNAMED})
+    linked.resume()
+    linked.deliver()
+    assert linked.send(1, "GET", path, 200)["name"] == CHECKING["name"]

@@ -29,10 +29,6 @@ const keyOf = ({ outflow, inflow }: Pair) =>
 const newest = ({ outflow, inflow }: Pair) =>
   [outflow.posted_on, outflow.id, inflow.id].join(" ");
 
-/** Known not to be saved. An unconfirmed answer can have been, so it follows the list. */
-const refused = ({ save }: TransferAnswers["answered"][string]) =>
-  save?.status === "failed" && !save.unconfirmed;
-
 const summary =
   "-mx-2 flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-2 focus-visible:outline-2 [&::-webkit-details-marker]:hidden";
 
@@ -61,7 +57,7 @@ export function NeedsReview({
   // The Transactions queue follows the refreshed list, and keeps a refused answer's error.
   const pairs = new Map(review.transfers.map((pair) => [keyOf(pair), pair]));
   for (const [key, entry] of Object.entries(answers?.answered ?? {}))
-    if (!queue || refused(entry)) pairs.set(key, entry.pair);
+    if (!queue || entry.refused) pairs.set(key, entry.pair);
   const shown = [...pairs]
     .sort(([, a], [, b]) => (newest(a) < newest(b) ? 1 : -1))
     .flatMap(([key, pair]) => {
@@ -287,7 +283,7 @@ export function useReviewQueue<T extends Questions>(
       ...(latest?.transfers.map(keyOf) ?? []),
       ...(latest?.cards.map((card) => card.id) ?? []),
       ...Object.entries(kept.current).flatMap(([key, entry]) =>
-        refused(entry) ? [key] : [],
+        entry.refused ? [key] : [],
       ),
     ]);
     const removed = rows.filter((row) => !remaining.has(row.dataset.question!));

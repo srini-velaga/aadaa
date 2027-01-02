@@ -10,6 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
+from financial_core.account_matching import UNNAMED
 from financial_core.accounts import CURRENCIES, AccountType
 from financial_core.activity import Activity
 from pydantic import (
@@ -345,7 +346,8 @@ def _labels(
     for row in rows:
         bank = banks.get(row.id)
         original = (bank.name or "").strip() if bank else ""
-        original = original or row.name
+        if not original or original == UNNAMED:
+            original = row.name
         labels[row.id] = (
             row.nickname or original,
             original,

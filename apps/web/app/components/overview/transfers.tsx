@@ -31,6 +31,8 @@ type Standing = Pick<TransactionTransfer, "state" | "accepted">;
 interface Answered {
   pair: Pair;
   save?: TransferSaveStatus;
+  /** The last answer is known not to be saved. It stays so while it is tried again. */
+  refused?: boolean;
   /** What the API said, until a newer list than the one on screen then arrives. */
   now?: Standing & { list?: object };
 }
@@ -74,6 +76,7 @@ export function useTransferAnswers(
       if (unconfirmed) setChanged({ ...input, transactions: [], unconfirmed });
       record({
         save: { status: "failed", ...input, error, unconfirmed },
+        refused: !unconfirmed,
         // It may have been saved, so only what is read next can tell what stands.
         ...(unconfirmed && { now: undefined }),
       });
@@ -82,6 +85,7 @@ export function useTransferAnswers(
     setChanged({ ...input, transactions: result.transactions });
     record({
       save: { status: "saved", ...input },
+      refused: false,
       now: { state: result.state, accepted, list: shown.current },
     });
   }
