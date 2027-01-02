@@ -49,9 +49,11 @@ def test_browser_investments(demo: Engine) -> None:  # noqa: F811
         ratio = Decimal(response.json()["holdings"]["coverage"])
         assert 0 < ratio < 1
         percent = (ratio * 100).quantize(Decimal("0.1"), rounding=ROUND_DOWN)
-        why = page.get_by_text("Why do the amounts differ?")
-        priced = account.get_by_role("group").filter(has=why)
-        why.click()
+        # For a moment a page that just loaded also holds a hidden copy of its content.
+        priced = account.get_by_role("group").filter(
+            has_text="Why do the amounts differ?"
+        )
+        priced.get_by_text("Why do the amounts differ?").click()
         expect(priced).to_contain_text(f"which is {percent}%")
         expect(priced).to_contain_text("$17,786.20 of the $19,286.20 that was reported")
         expect(priced).to_contain_text("Private note has no price we can use")
