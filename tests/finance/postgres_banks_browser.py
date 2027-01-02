@@ -1158,8 +1158,9 @@ def test_browser_possible_copies(
 
         # Both answers were wrong. The page says so until the worker has changed them.
         page.goto(url + "/accounts")
+        # Its account shows the bank's new name by now.
         expect(card).to_contain_text(
-            "You said that Main Checking is the same account as Everyday Checking."
+            "You said that Main Checking is the same account as one you had."
         )
         change = card.get_by_role("button", name=re.compile("about Main Checking"))
         again = main.get_by_role("article", name=re.compile("answer about"))
@@ -1205,9 +1206,12 @@ def test_browser_possible_copies(
         expect(again).to_have_count(0)
         expect(card).to_contain_text("aadaa is changing it now")
         main_checking = main.get_by_role("article", name="Main Checking", exact=True)
-        expect(main_checking).to_have_count(0)
+        # Until then the one account goes by the bank's new name. Then there are two.
+        expect(main_checking).to_have_count(1)
+        expect(everyday).to_have_count(0)
         deliver()
-        expect(main_checking).to_contain_text("$10.50", timeout=15_000)
+        expect(everyday).to_contain_text("$10.50", timeout=15_000)
+        expect(main_checking).to_contain_text("$10.50")
         expect(card).not_to_contain_text("aadaa is changing it now")
         worth("$42.00", False)
 
@@ -1218,9 +1222,13 @@ def test_browser_possible_copies(
         expect(confirm).to_contain_text("The separate account for Rollover IRA is")
         confirm.get_by_role("button", name="Confirm: same account").click()
         expect(done).to_contain_text("Your answer about Rollover IRA is changed")
+        before = main.get_by_role("article", name="Synthetic IRA")
+        expect(before).to_be_visible()
         expect(added).to_be_visible()
         deliver()
-        expect(added).to_have_count(0, timeout=15_000)
+        # One is left, by the bank's new name.
+        expect(before).to_have_count(0, timeout=15_000)
+        expect(added).to_have_count(1)
         shot(page, f"answers-changed-{width}")
         worth("$31.50", False)
         browser.close()

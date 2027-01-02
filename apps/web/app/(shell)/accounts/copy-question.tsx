@@ -61,12 +61,15 @@ export function nameAmong(
   return `${row.name} (${kind ? `${labels[row.accountType] ?? "Account"}, ` : ""}last balance ${balance(row)}${date ? ` as of ${formatTransactionDate(date)}` : ""})`;
 }
 
-/** What the owner said last. The name is that of the account it is the same as. */
+/**
+ * What the owner said last. The name is that of the account it is the same as. That one
+ * shows the bank's current name, so the two can read the same.
+ */
 export function answerText(answer: AnsweredCopy, name: string | undefined) {
   const title = copyTitle(answer);
   return answer.same_as === null
     ? `You said that ${title} is a different account`
-    : `You said that ${title} is the same account as ${name ?? "one you had"}`;
+    : `You said that ${title} is the same account as ${name && name !== title ? name : "one you had"}`;
 }
 
 const list = (rows: readonly Named[]) =>
@@ -119,7 +122,7 @@ export function changeText(
   if (!choice)
     return again
       ? `${again}${title} stays an account of its own. ${now}`
-      : `${title} becomes an account of its own and takes ${sent} with it. ${old?.name ?? "The other account"} keeps what it had before. Both count in your totals. ${follow}`;
+      : `${title} becomes an account of its own and takes ${sent} with it. ${old && old.name !== title ? old.name : "The other account"} keeps what it had before. Both count in your totals. ${follow}`;
   if (old && !old.typedIn)
     return `${choice.name} takes over ${sent}. ${old.name} keeps what it had before. ${follow}`;
   return `${again}${choice.name} keeps its history and any nickname and takes over ${sent}. Without a nickname it shows the name your bank uses now. The separate account for ${title} is removed, so its money counts once. ${soon} ${title} counts as a different account.`;
