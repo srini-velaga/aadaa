@@ -66,11 +66,14 @@ function Loaded({
 
   const repeating = useRequest(recurring.initial, recurring.load);
   const questions = useRequest(review.initial, review.load);
-  const { open, place } = useReviewQueue(useAnswer(questions.request));
   const answers = useTransferAnswers(source.answerTransfer, (saved) => {
     repeating.refresh(saved);
     questions.refresh(saved);
   });
+  const { open, place } = useReviewQueue(
+    useAnswer(questions.request),
+    answers?.answered,
+  );
   // For the list below, which shows what an answer about a card changed.
   const [answeredCard, setAnsweredCard] = useState<AnswerCardResult>();
   const list = useAnswer(repeating.request);

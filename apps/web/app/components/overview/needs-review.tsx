@@ -29,6 +29,10 @@ const keyOf = ({ outflow, inflow }: Pair) =>
 const newest = ({ outflow, inflow }: Pair) =>
   [outflow.posted_on, outflow.id, inflow.id].join(" ");
 
+/** Known not to be saved. An unconfirmed answer can have been, so it follows the list. */
+const refused = ({ save }: TransferAnswers["answered"][string]) =>
+  save?.status === "failed" && !save.unconfirmed;
+
 const summary =
   "-mx-2 flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-2 focus-visible:outline-2 [&::-webkit-details-marker]:hidden";
 
@@ -54,10 +58,10 @@ export function NeedsReview({
   const [saves, setSaves] = useState<Record<string, CardSaveStatus>>({});
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLElement>(null);
-  // Only the Transactions queue follows the refreshed list exactly.
+  // The Transactions queue follows the refreshed list, and keeps a refused answer's error.
   const pairs = new Map(review.transfers.map((pair) => [keyOf(pair), pair]));
-  for (const [key, { pair }] of Object.entries(answers?.answered ?? {}))
-    if (!queue) pairs.set(key, pair);
+  for (const [key, entry] of Object.entries(answers?.answered ?? {}))
+    if (!queue || refused(entry)) pairs.set(key, entry.pair);
   const shown = [...pairs]
     .sort(([, a], [, b]) => (newest(a) < newest(b) ? 1 : -1))
     .flatMap(([key, pair]) => {
@@ -256,9 +260,14 @@ export function NeedsReview({
 /** Keep the count and the list on the same reading during the short exit. */
 export function useReviewQueue<T extends Questions>(
   latest: T | null | undefined,
+  answered: TransferAnswers["answered"] = {},
 ) {
   const [shown, setShown] = useState(latest);
   const place = useRef<HTMLDivElement>(null);
+  const kept = useRef(answered);
+  useLayoutEffect(() => {
+    kept.current = answered;
+  });
   useLayoutEffect(() => {
     if (latest === shown) return;
     // Cancel a pending commit when a newer review arrives.
@@ -277,6 +286,9 @@ export function useReviewQueue<T extends Questions>(
     const remaining = new Set([
       ...(latest?.transfers.map(keyOf) ?? []),
       ...(latest?.cards.map((card) => card.id) ?? []),
+      ...Object.entries(kept.current).flatMap(([key, entry]) =>
+        refused(entry) ? [key] : [],
+      ),
     ]);
     const removed = rows.filter((row) => !remaining.has(row.dataset.question!));
     if (!latest || !removed.length || !place.current?.getClientRects().length) {

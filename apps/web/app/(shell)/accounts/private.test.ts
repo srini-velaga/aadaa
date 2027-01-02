@@ -468,3 +468,44 @@ it("uses the server label and preserves the source name after a nickname change"
   await s.onNickname!("a", "");
   expect(s.rows()[0].name).toBe(account.name);
 });
+
+it.each([
+  ["archive", { archived_at: "2026-01-02T12:00:00Z" }],
+  ["rename", { original_name: "New" }],
+])(
+  "keeps a nickname and a later %s through an older read",
+  async (_, later) => {
+    const s = source();
+    const named = {
+      ...account,
+      original_name: account.name,
+      name: "Daily",
+      nickname: "Daily",
+    };
+    const changed = { ...named, ...later };
+    let finish!: () => void;
+    s.GET.mockResolvedValue(ok([]));
+    s.GET.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(ok([account]));
+        }),
+    );
+    s.PUT.mockResolvedValueOnce(ok(named));
+    s.POST.mockResolvedValueOnce(ok(changed));
+    s.PATCH.mockResolvedValueOnce(ok(changed));
+    const older = s.loadAccounts();
+    await s.onNickname!("a", "Daily");
+    if ("archived_at" in later) await s.onArchiveAccount({ accountId: "a" });
+    else await s.onRenameAccount({ accountId: "a", name: "New" });
+    finish();
+    expect(await older).toMatchObject([
+      {
+        name: "Daily",
+        nickname: "Daily",
+        originalName: changed.original_name,
+        archivedAt: changed.archived_at,
+      },
+    ]);
+  },
+);

@@ -86,7 +86,7 @@ export function confirmText(
   if (choice?.typedIn)
     return `${takesOver(title, choice.name)} If they are two accounts after all, one of them is missing from your totals.`;
   if (choice)
-    return `${choice.name} keeps its name and history, and goes on with the bank’s new updates. If they are two accounts after all, their histories get mixed.`;
+    return `${choice.name} keeps its history and any nickname, and goes on with the bank’s new updates. Without a nickname it shows the name your bank uses now. If they are two accounts after all, their histories get mixed.`;
   const gone = known.filter(({ typedIn }) => !typedIn);
   const unlisted = gone.length
     ? `, although your bank no longer lists ${gone.length < known.length ? list(gone) : known.length === 1 ? "it" : "them"}`
@@ -122,7 +122,7 @@ export function changeText(
       : `${title} becomes an account of its own and takes ${sent} with it. ${old?.name ?? "The other account"} keeps what it had before. Both count in your totals. ${follow}`;
   if (old && !old.typedIn)
     return `${choice.name} takes over ${sent}. ${old.name} keeps what it had before. ${follow}`;
-  return `${again}${choice.name} keeps its name and history and takes over ${sent}. The separate account for ${title} is removed, so its money counts once. ${soon} ${title} counts as a different account.`;
+  return `${again}${choice.name} keeps its history and any nickname and takes over ${sent}. Without a nickname it shows the name your bank uses now. The separate account for ${title} is removed, so its money counts once. ${soon} ${title} counts as a different account.`;
 }
 
 function Details({

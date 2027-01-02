@@ -231,3 +231,32 @@ it("clears a resolved pair in the Transactions queue", () => {
   expect(html).toContain("All caught up");
   expect(html).not.toContain("Take back");
 });
+
+it.each([
+  [undefined, true],
+  [true, false],
+])(
+  "keeps a refused answer in the queue, unconfirmed: %s",
+  (unconfirmed, kept) => {
+    const error = "One of these two changed.";
+    const save = {
+      status: "failed",
+      outflowId: "1",
+      inflowId: "2",
+      accepted: true,
+      error,
+      unconfirmed,
+    } as const;
+    const html = render(
+      <NeedsReview
+        queue
+        showEmpty
+        accounts={accounts}
+        review={{ transfers: [], cards: [], answered: [] }}
+        answers={{ ...answers, answered: { "1/2": { pair, save } } }}
+      />,
+    );
+    expect(html.includes(error)).toBe(kept);
+    expect(html.includes("All caught up")).toBe(!kept);
+  },
+);
